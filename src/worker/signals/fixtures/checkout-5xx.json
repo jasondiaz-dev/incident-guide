@@ -1,5 +1,5 @@
 {
-  "recorded": "hand-written in the APIs' response shapes until #20 records a run",
+  "recorded": "hand-written in the APIs' response shapes; checkout-5xx-recorded.json is a real run",
   "worker": "acme-checkout",
   "faultOffsetMin": 0,
   "versions": {

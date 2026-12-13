@@ -11,7 +11,7 @@ import {
 import { ACCOUNT_SCOPES, NOT_A_CHANGE, TAIL_SESSION, auditPath, deploySettings } from "../src/worker/changes/audit-rules.mjs";
 import { logTime } from "../src/worker/signals/log-time.mjs";
 
-const FIXTURE = new URL("../src/worker/signals/fixtures/checkout-5xx.json", import.meta.url);
+const FIXTURE = new URL("../src/worker/signals/fixtures/checkout-5xx-recorded.json", import.meta.url);
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const SOURCES = ["unknown", "api", "wrangler", "terraform", "dash", "cf_cli", "dash_template",
@@ -370,14 +370,14 @@ async function main() {
     const fixture = await recordFixture(env, { worker: arg("--worker"), fault: arg("--fault"), rollback: arg("--rollback") });
     const directory = new URL(".", FIXTURE);
     await mkdir(directory, { recursive: true });
-    const temporary = new URL(`checkout-5xx.${randomUUID()}.tmp`, directory);
+    const temporary = new URL(`checkout-5xx-recorded.${randomUUID()}.tmp`, directory);
     try {
       await writeFile(temporary, JSON.stringify(fixture, null, 2) + "\n", { flag: "wx" });
       await rename(temporary, FIXTURE);
     } finally {
       await rm(temporary, { force: true });
     }
-    console.log("Wrote src/worker/signals/fixtures/checkout-5xx.json.");
+    console.log("Wrote src/worker/signals/fixtures/checkout-5xx-recorded.json.");
   } catch (error) {
     // The recorder's own errors contain only labels. System errors can include paths.
     console.error(`FIX  ${error instanceof Error && !error.code ? error.message : "Could not write the Cloudflare fixture."}`);

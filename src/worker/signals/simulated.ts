@@ -30,7 +30,7 @@ import type {
   WorkerVersion,
 } from "./types";
 
-const fixture = fixtureJson as CloudflareFixture;
+const handMade = fixtureJson as CloudflareFixture;
 const MINUTE = 60_000;
 const ROLLBACK_ID = "41bac000-0000-4000-8000-000000000041";
 
@@ -55,7 +55,10 @@ export function simulatedFaultAt(incident: Pick<Incident, "startedAt" | "metrics
 }
 
 /** Replay raw API responses at the incident's fault time, capped at the supplied clock. */
-export function simulatedCloudflare(options: { faultAt: string; rollbackAt?: string; now: number }): CloudflareClient {
+export function simulatedCloudflare(
+  options: { faultAt: string; rollbackAt?: string; now: number; fixture?: CloudflareFixture },
+): CloudflareClient {
+  const fixture = options.fixture ?? handMade;
   const anchor = Date.parse(options.faultAt);
   const fault = anchor + fixture.faultOffsetMin * MINUTE;
   const rollback = Date.parse(options.rollbackAt ?? "");
@@ -87,7 +90,7 @@ export function simulatedCloudflare(options: { faultAt: string; rollbackAt?: str
       case TELEMETRY_QUERY_IDS.series:
       case TELEMETRY_QUERY_IDS.paths:
       case TELEMETRY_QUERY_IDS.statuses:
-        return envelope({ run, calculations: [calculateLogs(body, rows)] });
+        return envelope({ run, calculations: [calculateLogs(body, rows, fixture)] });
       case TELEMETRY_QUERY_IDS.exceptions: {
         const events: TelemetryEvent[] = [];
         const samples = fixture.exceptions;
@@ -123,7 +126,7 @@ export function simulatedCloudflare(options: { faultAt: string; rollbackAt?: str
   }
 
   function readVersions(query: CloudflareQuery): VersionsResponse {
-    const versions = availableVersions(anchor, options.now);
+    const versions = availableVersions(fixture, anchor, options.now);
     const { items, info } = numberedPage(versions, query);
     return { ...envelope({ items }), result_info: info };
   }
@@ -153,7 +156,7 @@ export function simulatedCloudflare(options: { faultAt: string; rollbackAt?: str
     async graphql<T>(operation: GraphQLOperation, _query: string, variables: GraphQLVariables): Promise<T> {
       calls++;
       const rows = variables.script === SIMULATED_WORKER ? minutes(Date.parse(variables.start), Date.parse(variables.end)) : [];
-      return operations[operation](rows) as T;
+      return operations[operation](rows, fixture) as T;
     },
 
     async get<T>(path: string, query: CloudflareQuery = {}): Promise<T> {
@@ -163,7 +166,7 @@ export function simulatedCloudflare(options: { faultAt: string; rollbackAt?: str
       if (path === "/logs/audit") return readAudit(query) as T;
       if (path.startsWith(`${SCRIPT}/versions/`)) {
         const id = path.slice(`${SCRIPT}/versions/`.length);
-        const version = availableVersions(anchor, options.now).find((item) => item.id === id);
+        const version = availableVersions(fixture, anchor, options.now).find((item) => item.id === id);
         if (version) {
           const detail: VersionDetail = envelope(version);
           return detail as T;
@@ -193,7 +196,7 @@ function seriesData(rows: TimedMinute[]): SeriesData {
   return { viewer: { accounts: [{ workersInvocationsAdaptive }] } };
 }
 
-function scopeData(rows: TimedMinute[]): ScopeData {
+function scopeData(rows: TimedMinute[], fixture: CloudflareFixture): ScopeData {
   const versions = new Map<string, InvocationRow>();
   const colos = new Map<string, InvocationRow>();
   const statuses = new Map<string, InvocationRow>();
@@ -256,13 +259,13 @@ function addInvocation(groups: Map<string, InvocationRow>, key: string, next: In
  * Workers Logs groups and totals use exactly the keys in the query, and leave out every event
  * that lacks one of them.
  */
-function calculateLogs(body: TelemetryQueryBody, rows: TimedMinute[]): TelemetryCalculation {
+function calculateLogs(body: TelemetryQueryBody, rows: TimedMinute[], fixture: CloudflareFixture): TelemetryCalculation {
   const total = new Map<string, TelemetryAggregate>();
   const groupBys = body.parameters.groupBys ?? [];
   const series = rows.map(({ at, row }) => {
     const minute = new Map<string, TelemetryAggregate>();
     for (const log of row.logs) {
-      const values = logValues(row, log);
+      const values = logValues(row, log, fixture);
       if (groupBys.some(({ value }) => values[value] === undefined)) continue;
       const groups = groupBys.map(({ value }): TelemetryGroup => ({ key: value, value: values[value]! }));
       const key = JSON.stringify(groups);
@@ -293,7 +296,7 @@ function addLogs(map: Map<string, TelemetryAggregate>, key: string, groups: Tele
  * A recorded row's keys. The recorded Worker gets its requests through a service binding, so, as
  * in its Workers Logs, the request URL is set and the request path isn't.
  */
-function logValues(row: FixtureMinute, log: LogRow): Record<string, string | number | undefined> {
+function logValues(row: FixtureMinute, log: LogRow, fixture: CloudflareFixture): Record<string, string | number | undefined> {
   const sample = log.outcome !== "ok" && row.versionKey === "bad" ? fixture.exceptions[0]?.$metadata : undefined;
   return {
     [TELEMETRY_KEYS.service]: SIMULATED_WORKER,
@@ -312,7 +315,7 @@ function matchesWorker(filters: TelemetryQueryBody["parameters"]["filters"]): bo
   );
 }
 
-function availableVersions(anchor: number, now: number): WorkerVersion[] {
+function availableVersions(fixture: CloudflareFixture, anchor: number, now: number): WorkerVersion[] {
   return Object.values(fixture.versions)
     .filter(({ offsetMin }) => anchor + offsetMin * MINUTE <= now)
     .map(({ offsetMin, ...version }) => {

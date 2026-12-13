@@ -1,0 +1,3529 @@
+{
+  "recorded": "Recorded from Cloudflare during a demo run. Times and identifiers replaced.",
+  "worker": "acme-checkout",
+  "faultOffsetMin": 0,
+  "versions": {
+    "good": {
+      "id": "10000010-0000-4000-8000-100000000001",
+      "offsetMin": -7493,
+      "number": 1,
+      "metadata": {
+        "created_on": "1970-01-01T00:00:00.000Z",
+        "source": "wrangler"
+      },
+      "annotations": {
+        "workers/tag": "5322486"
+      }
+    },
+    "bad": {
+      "id": "10000020-0000-4000-8000-100000000002",
+      "offsetMin": 0,
+      "number": 3,
+      "metadata": {
+        "created_on": "1970-01-01T00:00:00.000Z",
+        "source": "wrangler"
+      },
+      "annotations": {
+        "workers/tag": "ff79b37"
+      }
+    }
+  },
+  "deployments": [
+    {
+      "id": "20000010-0000-4000-8000-200000000001",
+      "created_on": "1970-01-01T00:00:00.000Z",
+      "offsetMin": -7413,
+      "source": "wrangler",
+      "strategy": "percentage",
+      "versions": [
+        {
+          "version_id": "10000010-0000-4000-8000-100000000001",
+          "percentage": 100
+        }
+      ]
+    },
+    {
+      "id": "20000020-0000-4000-8000-200000000002",
+      "created_on": "1970-01-01T00:00:00.000Z",
+      "offsetMin": 0,
+      "source": "wrangler",
+      "strategy": "percentage",
+      "versions": [
+        {
+          "version_id": "10000020-0000-4000-8000-100000000002",
+          "percentage": 100
+        }
+      ]
+    }
+  ],
+  "audit": [
+    {
+      "id": "30000010-0000-4000-8000-300000000001",
+      "offsetMin": 14,
+      "action": {
+        "type": "create",
+        "time": "1970-01-01T00:00:00.000Z",
+        "result": "success"
+      },
+      "resource": {
+        "product": "workers",
+        "id": "acme-checkout"
+      },
+      "raw": {
+        "uri": "/workers/scripts/acme-checkout/deployments"
+      }
+    },
+    {
+      "id": "30000020-0000-4000-8000-300000000002",
+      "offsetMin": 0,
+      "action": {
+        "type": "create",
+        "time": "1970-01-01T00:00:00.000Z",
+        "result": "success"
+      },
+      "resource": {
+        "product": "workers",
+        "id": "acme-checkout"
+      },
+      "raw": {
+        "uri": "/workers/scripts/acme-checkout/deployments"
+      }
+    },
+    {
+      "id": "30000030-0000-4000-8000-300000000003",
+      "offsetMin": 0,
+      "action": {
+        "type": "create",
+        "time": "1970-01-01T00:00:00.000Z",
+        "result": "success"
+      },
+      "resource": {
+        "product": "workers",
+        "id": "acme-checkout"
+      },
+      "raw": {
+        "uri": "/workers/scripts/acme-checkout/versions"
+      }
+    },
+    {
+      "id": "30000040-0000-4000-8000-300000000004",
+      "offsetMin": 0,
+      "action": {
+        "type": "create",
+        "time": "1970-01-01T00:00:00.000Z",
+        "result": "success",
+        "description": "Start Worker Tail"
+      },
+      "resource": {
+        "product": "workers",
+        "id": "acme-checkout"
+      },
+      "raw": {
+        "uri": "/workers/scripts/acme-checkout/tails"
+      }
+    },
+    {
+      "id": "30000050-0000-4000-8000-300000000005",
+      "offsetMin": -114,
+      "action": {
+        "type": "create",
+        "time": "1970-01-01T00:00:00.000Z",
+        "result": "success",
+        "description": "Start Worker Tail"
+      },
+      "resource": {
+        "product": "workers",
+        "id": "acme-checkout"
+      },
+      "raw": {
+        "uri": "/workers/scripts/acme-checkout/tails"
+      }
+    }
+  ],
+  "segments": {
+    "baseline": [
+      {
+        "graphql": {
+          "sum": {
+            "requests": 24,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 331,
+            "cpuTimeP99": 1146,
+            "wallTimeP50": 105727,
+            "wallTimeP99": 852227
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 24,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 282,
+            "cpuTimeP99": 436,
+            "wallTimeP50": 140167,
+            "wallTimeP99": 841247
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 693,
+            "cpuTimeP99": 2339,
+            "wallTimeP50": 132087,
+            "wallTimeP99": 930450
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 15
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 359,
+            "cpuTimeP99": 1203,
+            "wallTimeP50": 151204,
+            "wallTimeP99": 894994
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LHR",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 363,
+            "cpuTimeP99": 1024,
+            "wallTimeP50": 130531,
+            "wallTimeP99": 855967
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 342,
+            "cpuTimeP99": 998,
+            "wallTimeP50": 129180,
+            "wallTimeP99": 872213
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "MXP",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 338,
+            "cpuTimeP99": 520,
+            "wallTimeP50": 161192,
+            "wallTimeP99": 830882
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 319,
+            "cpuTimeP99": 573,
+            "wallTimeP50": 130112,
+            "wallTimeP99": 842159
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 15
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 24,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 264,
+            "cpuTimeP99": 614,
+            "wallTimeP50": 98195,
+            "wallTimeP99": 842149
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "MXP",
+            "requests": 24,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 920,
+            "cpuTimeP99": 2560,
+            "wallTimeP50": 138705,
+            "wallTimeP99": 975807
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 24,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 428,
+            "cpuTimeP99": 1294,
+            "wallTimeP50": 111226,
+            "wallTimeP99": 888221
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 15
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 24,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 532,
+            "cpuTimeP99": 884,
+            "wallTimeP50": 138497,
+            "wallTimeP99": 914561
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 315,
+            "cpuTimeP99": 555,
+            "wallTimeP50": 111230,
+            "wallTimeP99": 915060
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 15
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 301,
+            "cpuTimeP99": 686,
+            "wallTimeP50": 99228,
+            "wallTimeP99": 810091
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 303,
+            "cpuTimeP99": 570,
+            "wallTimeP50": 107125,
+            "wallTimeP99": 970147
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 13
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 367,
+            "cpuTimeP99": 952,
+            "wallTimeP50": 98140,
+            "wallTimeP99": 860615
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "MXP",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 371,
+            "cpuTimeP99": 640,
+            "wallTimeP50": 131189,
+            "wallTimeP99": 839233
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 23,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 323,
+            "cpuTimeP99": 535,
+            "wallTimeP50": 96033,
+            "wallTimeP99": 949126
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 23,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 318,
+            "cpuTimeP99": 524,
+            "wallTimeP50": 105065,
+            "wallTimeP99": 903197
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 735,
+            "cpuTimeP99": 2032,
+            "wallTimeP50": 123569,
+            "wallTimeP99": 786457
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 24,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 296,
+            "cpuTimeP99": 2066,
+            "wallTimeP50": 110176,
+            "wallTimeP99": 869368
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 15
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LHR",
+            "requests": 24,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 24,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 256,
+            "cpuTimeP99": 544,
+            "wallTimeP50": 80074,
+            "wallTimeP99": 977219
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LHR",
+            "requests": 24,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 343,
+            "cpuTimeP99": 1187,
+            "wallTimeP50": 1564,
+            "wallTimeP99": 921157
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 11
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 4
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "KIX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 23,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 326,
+            "cpuTimeP99": 1858,
+            "wallTimeP50": 107170,
+            "wallTimeP99": 765262
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 23,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 780,
+            "cpuTimeP99": 1934,
+            "wallTimeP50": 155283,
+            "wallTimeP99": 746312
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 334,
+            "cpuTimeP99": 1597,
+            "wallTimeP50": 102662,
+            "wallTimeP99": 839249
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 15
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 345,
+            "cpuTimeP99": 1413,
+            "wallTimeP50": 801,
+            "wallTimeP99": 670341
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 4
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 11
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "MXP",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 552,
+            "cpuTimeP99": 751,
+            "wallTimeP50": 121353,
+            "wallTimeP99": 731615
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 15
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 633,
+            "cpuTimeP99": 1143,
+            "wallTimeP50": 110182,
+            "wallTimeP99": 931960
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 567,
+            "cpuTimeP99": 1005,
+            "wallTimeP50": 108031,
+            "wallTimeP99": 935524
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 13
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      }
+    ],
+    "fault": [
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 3
+          },
+          "quantiles": {
+            "cpuTimeP50": 572,
+            "cpuTimeP99": 2053,
+            "wallTimeP50": 128268,
+            "wallTimeP99": 730495
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 11
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 3
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 3
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 24,
+            "errors": 8
+          },
+          "quantiles": {
+            "cpuTimeP50": 359,
+            "cpuTimeP99": 1645,
+            "wallTimeP50": 127231,
+            "wallTimeP99": 401398
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 8
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 8
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LHR",
+            "requests": 24,
+            "errors": 8
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 7
+          },
+          "quantiles": {
+            "cpuTimeP50": 290,
+            "cpuTimeP99": 917,
+            "wallTimeP50": 134192,
+            "wallTimeP99": 400659
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 7
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 8
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ICN",
+            "requests": 25,
+            "errors": 7
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 4
+          },
+          "quantiles": {
+            "cpuTimeP50": 366,
+            "cpuTimeP99": 1359,
+            "wallTimeP50": 98520,
+            "wallTimeP99": 400694
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 11
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 4
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 4
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 6
+          },
+          "quantiles": {
+            "cpuTimeP50": 653,
+            "cpuTimeP99": 1873,
+            "wallTimeP50": 122464,
+            "wallTimeP99": 401268
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 6
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 10
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 6
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 4
+          },
+          "quantiles": {
+            "cpuTimeP50": 502,
+            "cpuTimeP99": 801,
+            "wallTimeP50": 118395,
+            "wallTimeP99": 400726
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 4
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 9
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 4
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 8
+          },
+          "quantiles": {
+            "cpuTimeP50": 560,
+            "cpuTimeP99": 1126,
+            "wallTimeP50": 125322,
+            "wallTimeP99": 400755
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 6
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 8
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 8
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 8
+          },
+          "quantiles": {
+            "cpuTimeP50": 362,
+            "cpuTimeP99": 920,
+            "wallTimeP50": 98322,
+            "wallTimeP99": 401683
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 8
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 8
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "MXP",
+            "requests": 25,
+            "errors": 8
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 7
+          },
+          "quantiles": {
+            "cpuTimeP50": 546,
+            "cpuTimeP99": 745,
+            "wallTimeP50": 128344,
+            "wallTimeP99": 400713
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 7
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 7
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 7
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 8
+          },
+          "quantiles": {
+            "cpuTimeP50": 525,
+            "cpuTimeP99": 947,
+            "wallTimeP50": 136012,
+            "wallTimeP99": 400851
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 8
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 6
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 8
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 4
+          },
+          "quantiles": {
+            "cpuTimeP50": 364,
+            "cpuTimeP99": 1109,
+            "wallTimeP50": 120206,
+            "wallTimeP99": 400552
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 10
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 4
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LHR",
+            "requests": 25,
+            "errors": 4
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 6
+          },
+          "quantiles": {
+            "cpuTimeP50": 360,
+            "cpuTimeP99": 1754,
+            "wallTimeP50": 127185,
+            "wallTimeP99": 400715
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 9
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 6
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 6
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 6
+          },
+          "quantiles": {
+            "cpuTimeP50": 259,
+            "cpuTimeP99": 909,
+            "wallTimeP50": 130210,
+            "wallTimeP99": 400393
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 9
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 6
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ICN",
+            "requests": 25,
+            "errors": 6
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 23,
+            "errors": 8
+          },
+          "quantiles": {
+            "cpuTimeP50": 348,
+            "cpuTimeP99": 970,
+            "wallTimeP50": 123231,
+            "wallTimeP99": 400734
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 8
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 7
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LHR",
+            "requests": 23,
+            "errors": 8
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 6
+          },
+          "quantiles": {
+            "cpuTimeP50": 350,
+            "cpuTimeP99": 1065,
+            "wallTimeP50": 114611,
+            "wallTimeP99": 400900
+          }
+        },
+        "versionKey": "bad",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 9
+          },
+          {
+            "path": "/checkout",
+            "status": 0,
+            "outcome": "exception",
+            "count": 6
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/admin",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "MXP",
+            "requests": 25,
+            "errors": 6
+          }
+        ]
+      }
+    ],
+    "recovered": [
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 348,
+            "cpuTimeP99": 1128,
+            "wallTimeP50": 150228,
+            "wallTimeP99": 882221
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 308,
+            "cpuTimeP99": 1280,
+            "wallTimeP50": 122150,
+            "wallTimeP99": 958220
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LHR",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 294,
+            "cpuTimeP99": 447,
+            "wallTimeP50": 118207,
+            "wallTimeP99": 671180
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 14
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 350,
+            "cpuTimeP99": 1115,
+            "wallTimeP50": 133250,
+            "wallTimeP99": 817270
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "MXP",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 24,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 625,
+            "cpuTimeP99": 1796,
+            "wallTimeP50": 153441,
+            "wallTimeP99": 936436
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 3
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 24,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 608,
+            "cpuTimeP99": 1213,
+            "wallTimeP50": 138905,
+            "wallTimeP99": 888121
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 15
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 3
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 24,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 351,
+            "cpuTimeP99": 846,
+            "wallTimeP50": 102235,
+            "wallTimeP99": 889177
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 15
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LHR",
+            "requests": 24,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 596,
+            "cpuTimeP99": 1173,
+            "wallTimeP50": 120016,
+            "wallTimeP99": 918516
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 15
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "ORD",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 393,
+            "cpuTimeP99": 919,
+            "wallTimeP50": 147385,
+            "wallTimeP99": 983229
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/checkout",
+            "status": 402,
+            "outcome": "ok",
+            "count": 3
+          },
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 11
+          },
+          {
+            "path": "/cart",
+            "status": 400,
+            "outcome": "ok",
+            "count": 1
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          }
+        ],
+        "colos": [
+          {
+            "colo": "MXP",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      },
+      {
+        "graphql": {
+          "sum": {
+            "requests": 25,
+            "errors": 0
+          },
+          "quantiles": {
+            "cpuTimeP50": 406,
+            "cpuTimeP99": 1578,
+            "wallTimeP50": 126636,
+            "wallTimeP99": 942251
+          }
+        },
+        "versionKey": "good",
+        "logs": [
+          {
+            "path": "/checkout",
+            "status": 201,
+            "outcome": "ok",
+            "count": 16
+          },
+          {
+            "path": "/health",
+            "status": 200,
+            "outcome": "ok",
+            "count": 2
+          },
+          {
+            "path": "/cart",
+            "status": 200,
+            "outcome": "ok",
+            "count": 3
+          },
+          {
+            "path": "/[redacted]",
+            "status": 404,
+            "outcome": "ok",
+            "count": 1
+          }
+        ],
+        "colos": [
+          {
+            "colo": "LAX",
+            "requests": 25,
+            "errors": 0
+          }
+        ]
+      }
+    ]
+  },
+  "exceptions": [
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000010-0000-4000-8000-400000000001",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "exception",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000020-0000-4000-8000-400000000002",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000030-0000-4000-8000-400000000003",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000040-0000-4000-8000-400000000004",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "exception",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000050-0000-4000-8000-400000000005",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000060-0000-4000-8000-400000000006",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000070-0000-4000-8000-400000000007",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "exception",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000080-0000-4000-8000-400000000008",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000090-0000-4000-8000-400000000009",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "400000a0-0000-4000-8000-40000000000a",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "exception",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "400000b0-0000-4000-8000-40000000000b",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "400000c0-0000-4000-8000-40000000000c",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "400000d0-0000-4000-8000-40000000000d",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "exception",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "400000e0-0000-4000-8000-40000000000e",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "400000f0-0000-4000-8000-40000000000f",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000100-0000-4000-8000-400000000010",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "exception",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000110-0000-4000-8000-400000000011",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000120-0000-4000-8000-400000000012",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000130-0000-4000-8000-400000000013",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "exception",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    },
+    {
+      "timestamp": 0,
+      "$metadata": {
+        "id": "40000140-0000-4000-8000-400000000014",
+        "service": "acme-checkout",
+        "error": "Worker exception"
+      },
+      "$workers": {
+        "scriptName": "acme-checkout",
+        "outcome": "unknown",
+        "scriptVersion": {
+          "id": "10000020-0000-4000-8000-100000000002"
+        },
+        "event": {
+          "request": {
+            "path": "/checkout"
+          }
+        }
+      }
+    }
+  ]
+}

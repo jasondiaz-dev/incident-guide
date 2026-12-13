@@ -431,7 +431,7 @@ So public visitors always get the simulated source. `npm run setup:channels` ask
 - Fault: on version 42, `/checkout` fails 5 or 6 of its 12 requests in alternate minutes, with "payment provider timed out after 2000 ms". That is 16.7% or 20.0% a minute, 18.3% pooled. The onset lands on the fault's first minute.
 - Deployments: version 41 at −26 hours (outside the window), and version 42 two minutes before the fault, tagged with PR #48's SHA, so it folds into PR #48.
 - Once a stated mitigation time is later than the fault, a rollback deployment to version 41 appears at it, and recovered minutes start a minute or two later.
-- The fixtures are hand-written in the APIs' response shapes until #20 records a real run.
+- The demo replay stays on the hand-made `checkout-5xx.json`. `npm run record:cloudflare` writes `checkout-5xx-recorded.json`, a real run (2026-12-13) that `signals/recorded.test.ts` replays through the same client (`simulatedCloudflare({ fixture })`) to check #19 against real data. The replay ends the fault at the first whole minute after the rollback plus one, where the recorder ended it at the whole minute before plus one: the two agree only on a whole-minute rollback.
 
 **Handoffs to #20:**
 - The bad commit should **throw**, so its failures show in the dashboard's Errors graph, in GraphQL's `errors` and in Workers Logs. A Worker that returns a 500 without throwing is seen only through the Logs fallback, which needs the Observability permission.
