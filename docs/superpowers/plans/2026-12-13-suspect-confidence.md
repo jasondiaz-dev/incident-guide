@@ -4,7 +4,7 @@
 
 **Goal:** Each undecided lead shows a High, Medium or Low confidence computed in code, with one line of evidence, plus its GitHub commit link and a suggested fix when available, in the web record, Slack, Jira and the chat prompt (#63).
 
-**Architecture:** A pure module, `src/worker/changes/confidence.ts`, turns the ranking's facts (version split, timing against `scanAnchor`, scope, files) into the level, evidence, commit link and fix; `findChanges` stores them on `SuspectedChange`, and `leadDetails` decides what each surface shows. A rollback is suggested only when the scan already read the deployment before the lead's (no new calls), so the window's first deployment, often the bad one, gets "Revert commit <sha>" when its repository is certain, and otherwise no fix.
+**Architecture:** A pure module, `src/worker/changes/confidence.ts`, turns the ranking's facts (version split, timing against `scanAnchor`, scope, files) into the level, evidence, commit link and fix; `findChanges` stores them on `SuspectedChange`, and `leadDetails` decides what each surface shows. The scan reads one more Cloudflare page, the last deployment before its window (decided by the user on 2026-12-13), so the window's first deployment, often the bad one, can get a rollback too. When that read fails or finds nothing, the first deployment gets "Revert commit <sha>" when its repository is certain, and otherwise no fix.
 
 **Tech Stack:** TypeScript, Workers + Agents SDK, React (`react-dom/server` in tests), Vitest projects `unit`, `workers`, `workers-cloudflare`.
 
@@ -15,7 +15,8 @@
 - "The score is never shown in the UI, the chat prompt or the channels". The level and evidence are shown instead, as words.
 - "The level is never a number or a percentage, and High is still a lead until a person confirms it."
 - Code computes level, evidence, link and fix; "the model may only quote it". The ranking order does not change.
-- The fix is "computed by code from facts the scan already has, never written by the model". No new Cloudflare or GitHub calls.
+- The fix is computed by code, "never written by the model". One new Cloudflare read is allowed (the user's decision, 2026-12-13, replacing the spec's "facts the scan already has"): the last deployment before the scan window, read once per scan. No new GitHub calls. That read failing never fails or cuts short the scan; it only leaves the first deployment without a rollback.
+- Main now has #64, #65 and #66 merged. Task 0 merges main into this branch before any task starts.
 - Levels "apply to undecided leads only. Confirmed and Ruled out replace the level once a person decides."
 - Anchor: `scanAnchor`. Window: "a 30-minute window, as a named constant".
 - Badges: "High confidence", "Medium confidence", "Low confidence". Records from before #63 keep "Worth a look".
@@ -27,7 +28,7 @@
 
 ## Review Focus
 
-1. The bad deploy is usually the window's first, so the version before it is unknown: no wrong rollback; the link and "Revert commit <sha>" when its SHA is in the one mapped repository (also without a GitHub token); else no fix. Tasks 3, 4.
+1. The bad deploy is usually the window's first. The extra read of the deployment before the window gives it its rollback target. When that read fails, returns nothing, or returns a gradual or multi-version deployment, there is no wrong rollback: the link and "Revert commit <sha>" when its SHA is in the one mapped repository (also without a GitHub token), else no fix. Tasks 1, 3, 4.
 2. A confirmed lead keeps its fix even if it scanned or rescans Low; a ruled-out lead or an earlier check shows no level and no fix. Task 5.
 3. A lead found again takes the new level, evidence, link and fix, drops a fix the scan no longer gives, and keeps its decision. Task 4.
 4. A PR folded into a tied deploy but touching only docs and tests, or only files outside the service's folder: High, the evidence says so, and the fix is the rollback without the revert. Tasks 2, 3.
@@ -47,6 +48,11 @@
 | `src/worker/llm/prompt.ts` | `changesForPrompt` and the rules text |
 
 ---
+
+### Task 0: Bring in main
+
+- [ ] Run `git fetch origin && git merge --no-edit origin/main` in this worktree. It brings in #64 (paths from the URL), #65 (links in the prompt) and #66 (audit suspects, unique audit refs, `readDeployments` returning `deployments`). Resolve any conflict in this plan's two docs files by keeping both sides.
+- [ ] If `node_modules` is missing, run `npm ci --no-audit --no-fund`. Then run `npm test` and `npm run typecheck`. Expected: both pass before Task 1 starts.
 
 ### Task 1: The version live before a Cloudflare deployment
 
@@ -84,8 +90,12 @@ it("carries the rollback target from the earliest deployment (#63)", () => {
 - [ ] **Step 3: Implement.**
   - Private `versionLiveBefore(previous: Deployment | undefined, selectedId: string, byId: ReadonlyMap<string, WorkerVersion>, worker: string): ChangeCandidate["rollbackTo"]` in `cloudflare.ts`; its version id must pass `safeId`. `deploymentCandidates` spreads it in unless its `rollback` flag is set.
   - `linkWorkerDeploys` sets or deletes `target.rollbackTo` where it sets `workerVersion`, as it does `versionNumber`.
-  - `readDeployments` is unchanged: it reads the deployment before the window only for `mayRollBack`, so the window's first deployment usually has no `rollbackTo`.
-- [ ] **Step 4:** Run `npx vitest run --project unit src/worker/changes`. Expected: PASS; "uses version details…" keeps its exact list (nothing precedes its deployment).
+  - `readDeployments` reads the last deployment before the window once per scan, whenever the window holds a deployment. That is one more `deployments` page ending at the window's start, reusing the read `mayRollBack` already makes when it makes one, so the scan never reads it twice. That deployment goes first in the list `deploymentCandidates` gets, so the window's first deployment gets its `rollbackTo`. It is still left out of the candidates by `within`. The version's `sha` comes from the versions list the scan already reads. If that version isn't in the list, set `rollbackTo` without `sha`. Don't add a version-detail call.
+  - If the extra read throws, is refused or returns nothing, the scan goes on exactly as before: not partial, with no note, and the first deployment just has no `rollbackTo`.
+- [ ] **Step 1b: Failing tests for the extra read**, in `cloudflare.test.ts` "cloudflareChanges" (use the file's fake client):
+  - "reads the deployment before the window so the first deployment can be rolled back (#63)": the window holds only the bad deployment, and the page before the window returns the stable one on version 41 (tag `5322486`). The bad deploy's candidate has `rollbackTo: { worker, versionId: <version 41 id>, sha: "5322486" }`, the stable deployment is not a candidate, and the deployments endpoint is called exactly once more than before.
+  - "a failed read before the window leaves no rollback and doesn't cut the scan short (#63)": that page throws a 500. The result has the bad deploy without `rollbackTo`, `partial` false, and no new note.
+- [ ] **Step 4:** Run `npx vitest run --project unit src/worker/changes`. Expected: PASS. Update the exact call list in "uses version details…" for the one extra deployments read, and nothing else in it.
 - [ ] **Step 5:** Commit the five files: "Record the Worker version live before each deployment".
 
 ### Task 2: Confidence level and evidence
@@ -206,7 +216,7 @@ it("links a commit only when the repository is certain (#63)", () => {
 });
 ```
 - [ ] **Step 2:** Run `npx vitest run --project unit src/worker/changes/confidence.test.ts`. Expected: FAIL (functions not exported).
-- [ ] **Step 3: Implement**, and append the link and fix rules above to the DESIGN.md **Confidence** bullet, with the spec's three examples, no fix for configuration changes or releases, the window's first deployment getting no rollback (no new calls), and nothing ever carrying a fix out.
+- [ ] **Step 3: Implement**, and append the link and fix rules above to the DESIGN.md **Confidence** bullet, with the spec's three examples, no fix for configuration changes or releases, the scan reading the last deployment before its window once so the first deployment can get a rollback (a failed read only leaves it out), and nothing ever carrying a fix out.
 - [ ] **Step 4:** Rerun Step 2. Expected: PASS.
 - [ ] **Step 5:** Commit the three files: "Suggested fix and commit link for changes worth a look".
 
@@ -222,7 +232,7 @@ Each `found` entry, with `scope = scopeOf(context.scopes, change.repo)`, gets `c
 
 - [ ] **Step 1: Write the failing tests.** `scan.test.ts`, extending the exact `found` lists:
   - "finds the seeded deploy…": PR #48 gains `confidence: "medium", evidence: "deployed 2 min before the start; no version data", suggestedFix: "Revert PR #48"`; commit 3f9a2c1 gains `confidence: "low", evidence: "committed 50 min before the start", suggestedFix: "Revert commit 3f9a2c1"` (stored though Low; Task 5 hides it).
-  - `CLOUDFLARE_ONLY`: `deploy 7f3a9c1` gains only `confidence: "high", evidence: "deployed 2 min before the onset; its version 7f3a9c1 carries 98% of failures"`: simulated, so no link or revert; version 41 is before the window, so no rollback (Review Focus 1).
+  - `CLOUDFLARE_ONLY`: `deploy 7f3a9c1` gains only `confidence: "high", evidence: "deployed 2 min before the onset; its version 7f3a9c1 carries 98% of failures"`: simulated, so no link or revert. It also gains `suggestedFix: "Roll back acme-checkout to version <first 7 characters of the fixture's version 41 id>…, the one live before this deploy"`, because the extra read finds version 41's deployment before the window. Put the fixture's real id and, if it has one, the tag in the expectation. If the simulated replay can't answer a deployments read that ends at the window's start, make it answer one from the fixture's deployments, the same way it filters other reads by time (Review Focus 1).
 
 New, in "findChanges with Cloudflare" (Review Focus 1):
 ```ts

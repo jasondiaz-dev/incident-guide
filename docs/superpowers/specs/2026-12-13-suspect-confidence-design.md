@@ -61,7 +61,7 @@ Every lead under **Changes worth a look** shows the same "Worth a look" badge to
 
 **Commit link.** The GitHub commit (or PR) link when the lead has one. GitHub leads already link to their commit or PR. A Cloudflare deployment whose tag or message carries a commit SHA, in a repository mapped to the service, gets `https://github.com/<repo>/commit/<sha>` even when GitHub wasn't read. Otherwise there is no link.
 
-**Suggested fix.** *My call*: computed by code from facts the scan already has, never written by the model, and shown only on High and Medium leads.
+**Suggested fix.** *My call*: computed by code, never written by the model, and shown only on High and Medium leads. The scan reads one more Cloudflare page, the last deployment before its window, so the window's first deployment (often the bad one) has a version to roll back to. That was the user's decision on 2026-12-13; without it, the bad deploy usually got only a revert.
 - A deployment that put a version live, when the version live before it is known: "Roll back acme-checkout to version 54528b2 (5322486), the one live before this deploy".
 - A merged PR: "Revert PR #48". A lone commit: "Revert commit ff79b37".
 - A folded deploy and PR: the rollback first, then the revert.
