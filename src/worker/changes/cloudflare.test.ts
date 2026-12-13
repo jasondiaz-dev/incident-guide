@@ -190,6 +190,25 @@ describe("Cloudflare deployment candidates", () => {
     const [, replaced, after] = deploymentCandidates([deploy("stable", 1, good), gradual, deploy("third", 3, third)], versions, context);
     expect(replaced).not.toHaveProperty("rollbackTo");
     expect(after).not.toHaveProperty("rollbackTo");
+    // A rollout stepped up to 50% still runs the version, so its 10% step can still be rolled back.
+    const half = deploy("half", 3, bad, 50);
+    half.versions.unshift({ version_id: good, percentage: 50 });
+    const [, stepped] = deploymentCandidates([deploy("stable", 1, good), gradual, half], versions, context);
+    expect(stepped?.rollbackTo).toEqual({ worker, versionId: good });
+  });
+
+  it("trusts a tag's SHA whatever its digits, and takes none from a run of digits in a message (#63)", () => {
+    const lead = (annotations: Record<string, string>) => {
+      const [candidate] = deploymentCandidates([deploy("one", 1, bad)], [{ ...version(bad, 42), annotations }], context);
+      const commitUrl = commitUrlOf(candidate!, ["acme/checkout"]);
+      return { sha: candidate?.sha, commitUrl, fix: suggestedFixOf(candidate!, { scope: { repo: "acme/checkout", shared: false }, commitUrl }) };
+    };
+    expect(lead({ "workers/tag": "1234567" })).toEqual({
+      sha: "1234567", commitUrl: "https://github.com/acme/checkout/commit/1234567", fix: "Revert commit 1234567",
+    });
+    expect(lead({ "workers/message": "Release 20261213" })).toEqual({ sha: undefined, commitUrl: undefined, fix: undefined });
+    // A message's real SHA after a run of digits is still found.
+    expect(lead({ "workers/message": "Release 20261213 (ff79b37)" })).toMatchObject({ sha: "ff79b37", fix: "Revert commit ff79b37" });
   });
 
   it("suggests only the revert once a later deployment rolled the bad one back or replaced it (#63)", async () => {

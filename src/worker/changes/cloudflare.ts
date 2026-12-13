@@ -24,6 +24,7 @@ const MAX_TEXT = 120;
 const SAFE_ID = /^[a-z0-9_-]+$/i;
 const WORKER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const SHA = /(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])/i;
+const SHAS = new RegExp(SHA.source, "gi");
 const WORKER_URI = /\/workers\/(?:scripts|services)\/([^/]+)/;
 const AUDIT_ACTIONS = new Set(["create", "update", "delete"]);
 
@@ -318,13 +319,12 @@ function versionLiveBefore(
 }
 
 /**
- * The deployment's version is still what runs (#63): the deployment is the newest read, or the
- * newest puts that version alone at 100% (a promotion, or a rollback to it). Deployments after the
- * window's end aren't read, so a later rollback or fix isn't seen.
+ * The deployment's version still runs (#63): the deployment is the newest read, or the newest still
+ * gives that version some traffic (a rollout stepped up or promoted, or a rollback to it).
+ * Deployments after the window's end aren't read, so a later rollback or fix isn't seen.
  */
 function stillLive(deployment: Deployment, versionId: string, newest: Deployment | undefined): boolean {
-  const only = newest?.versions?.length === 1 ? newest.versions[0] : undefined;
-  return newest === deployment || (only?.version_id === versionId && only.percentage === 100);
+  return newest === deployment || (newest?.versions ?? []).some((item) => item?.version_id === versionId && item.percentage > 0);
 }
 
 function orderedDeployments(deployments: readonly Deployment[]): Deployment[] {
@@ -364,8 +364,16 @@ function annotations(deployment: Deployment, version: WorkerVersion | undefined)
   return {
     message: deployMessage || versionMessage,
     tag: versionTag || deployTag,
-    sha: (versionTag.match(SHA) ?? deployTag.match(SHA) ?? deployMessage.match(SHA) ?? versionMessage.match(SHA))?.[0],
+    sha: versionTag.match(SHA)?.[0] ?? deployTag.match(SHA)?.[0] ?? messageSha(deployMessage) ?? messageSha(versionMessage),
   };
+}
+
+/**
+ * The first SHA in a message that isn't only digits: "Release 20261213" names no commit (#63). A
+ * tag's SHA is trusted whatever its digits, since tags carry the commit's hash.
+ */
+function messageSha(message: string): string | undefined {
+  return message.match(SHAS)?.find((run) => !/^\d+$/.test(run));
 }
 
 /**

@@ -105,17 +105,10 @@ export function confidenceOf(change: ChangeCandidate, context: ConfidenceContext
 
 const GITHUB_LEAD_URL = /^https:\/\/github\.com\/[^/]+\/[^/]+\/(pull\/\d+|commit\/[0-9a-f]{7,40})$/i;
 const REVERTABLE_REF = /^(PR #\d+|commit [0-9a-f]{7,40})$/;
-/** A run of digits a deploy message gave ("Release 20261213"): never taken for a commit. */
-const DIGITS = /^\d+$/;
 
-/**
- * The deploy's own commit: not a rollback's (that is the restored, known-good one), nor a run of
- * digits from a deploy message.
- */
+/** The deploy's own commit, not a rollback's: that is the restored, known-good one. */
 function deployedSha(change: ChangeCandidate): string | undefined {
-  return change.kind === "deploy" && change.origin === "cloudflare" && !isRollbackChange(change) && change.sha && !DIGITS.test(change.sha)
-    ? change.sha
-    : undefined;
+  return change.kind === "deploy" && change.origin === "cloudflare" && !isRollbackChange(change) ? change.sha : undefined;
 }
 
 /** The lead's GitHub link: its own, or a commit link for a Cloudflare deploy when exactly one repository is mapped. */

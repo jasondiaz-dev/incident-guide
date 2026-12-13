@@ -107,9 +107,8 @@ it("suggests a rollback, a revert, or both (#63)", () => {
   const fullTag = { worker: "acme-checkout", versionId: "54528b2c-0000-4000-8000-000000000040", sha: "5322486f0e1d2c3b4a5968778695a4b3c2d1e0f9" };
   expect(fix(deploy(2, { ...cf, rollbackTo: fullTag }), { commitUrl: LINK }))
     .toBe("Roll back acme-checkout to version 54528b2 (5322486), the one live before this deploy; then revert commit 9c4e7b2");
-  // A run of digits ("Release 20261213") is never taken for a commit to revert.
-  expect(fix(deploy(2, { ...cf, sha: "20261213" }), { commitUrl: LINK })).toBeUndefined();
-  expect(fix(deploy(2, { ...cf, sha: "20261213", ...to41 }), { commitUrl: LINK })).toBe(BACK);
+  // An all-digit SHA is a commit's: the scan takes one only from a tag, never from a message's digits.
+  expect(fix(deploy(2, { ...cf, sha: "1234567", ...to41 }), { commitUrl: LINK })).toBe(`${BACK}; then revert commit 1234567`);
 });
 it("links a commit only when the repository is certain (#63)", () => {
   const unfolded = deploy(2, { ...cf, url: "https://dash.cloudflare.com/0123/workers/services/view/acme-checkout/production/deployments#d42" });
@@ -119,6 +118,5 @@ it("links a commit only when the repository is certain (#63)", () => {
   expect(commitUrlOf({ ...unfolded, simulated: true }, ["acme/checkout"])).toBeUndefined();
   // A rollback's SHA is the restored, known-good commit's: it isn't the lead's.
   expect(commitUrlOf({ ...unfolded, ref: "rollback 41a0000", title: "Rolled back acme-checkout to version 41" }, ["acme/checkout"])).toBeUndefined();
-  // Nor is a run of digits from a deploy message ("Release 20261213").
-  expect(commitUrlOf({ ...unfolded, sha: "20261213" }, ["acme/checkout"])).toBeUndefined();
+  expect(commitUrlOf({ ...unfolded, sha: "1234567" }, ["acme/checkout"])).toBe("https://github.com/acme/checkout/commit/1234567");
 });
