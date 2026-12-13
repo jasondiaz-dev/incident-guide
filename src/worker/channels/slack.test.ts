@@ -230,6 +230,22 @@ describe("Slack change notices", () => {
     );
   });
 
+  it("adds the confidence, commit link and suggested fix (#63)", async () => {
+    const cfLead = {
+    ...change, source: "cloudflare" as const, where: "acme-checkout", ref: "deploy 7f3a9c1", title: "Deployed version 42 of acme-checkout",
+    url: "https://dash.cloudflare.com/0123/workers/services/view/acme-checkout/production/deployments#d42",
+    confidence: "high" as const, evidence: "deployed in the onset minute; its version 7f3a9c1 carries 98% of failures",
+    commitUrl: "https://github.com/acme/checkout/commit/9c4e7b2",
+    suggestedFix: "Roll back acme-checkout to version 41a0000, the one live before this deploy",
+  };
+    const calls = fakeSlack(() => ({ ts: "1.1" }));
+    const linked = { ...incident, links: { slackChannelId: channel.id } };
+    await slackOutbound(TOKEN).deliver(linked, { type: "suspect_found", change: cfLead }, { id: 1, attempt: 1 });
+    expect(calls[0]?.args.text).toBe(
+      `*Change worth a look:* <${cfLead.url}|deploy 7f3a9c1 Deployed version 42 of acme-checkout> · deployed 2026-12-05 10:00 UTC · High confidence: ${cfLead.evidence}\n${change.reason}\n<${cfLead.commitUrl}|GitHub commit 9c4e7b2>\nSuggested fix: ${cfLead.suggestedFix}`,
+    );
+  });
+
   it("says who confirmed or ruled out a change", async () => {
     const calls = fakeSlack(() => ({ ts: "1.1" }));
     const adapter = slackOutbound(TOKEN);
