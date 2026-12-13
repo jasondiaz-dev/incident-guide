@@ -232,9 +232,10 @@ export type TelemetryQueryId = (typeof TELEMETRY_QUERY_IDS)[keyof typeof TELEMET
  * The Workers Logs keys the queries filter and group on. Only `$metadata.service`, the request
  * path, the response status and `$metadata.message` appear in Cloudflare's examples; the version
  * key and the outcome values are unverified (check:cloudflare looks them up through /keys).
- * Calculations queries have one calculation, `count` aliased "requests". The fake client
- * (simulated.ts) answers a calculations query with groups for exactly the `groupBys` its body
- * names, from any of these keys, so it doesn't fix which keys telemetry.ts groups on.
+ * Calculations queries have one calculation, `count` aliased "requests". A calculations query
+ * leaves out every event that lacks one of its group-by keys. The fake client (simulated.ts) does
+ * the same, and answers with groups for exactly the `groupBys` its body names, from any of these
+ * keys, so it doesn't fix which keys telemetry.ts groups on.
  */
 export const TELEMETRY_KEYS = {
   service: "$metadata.service",
@@ -242,7 +243,12 @@ export const TELEMETRY_KEYS = {
   type: "$metadata.type",
   error: "$metadata.error",
   message: "$metadata.message",
-  path: "$workers.event.request.path",
+  /**
+   * The request's full URL. Paths come from it, not from `$workers.event.request.path`, which a
+   * request through a service binding doesn't have (seen on acme-checkout, #19).
+   */
+  url: "$workers.event.request.url",
+  /** 0 for a request that threw, as seen on acme-checkout. */
   status: "$workers.event.response.status",
   outcome: "$workers.outcome",
   version: "$workers.scriptVersion.id",
@@ -519,7 +525,7 @@ export type TelemetryEvent = {
     scriptVersion?: { id?: string; message?: string; tag?: string };
     /** e.g. "ok" or "exception" (values unverified). */
     outcome?: string;
-    event?: { request?: { path?: string; method?: string }; response?: { status?: number } };
+    event?: { request?: { url?: string; path?: string; method?: string }; response?: { status?: number } };
   };
 };
 

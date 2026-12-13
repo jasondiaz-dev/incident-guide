@@ -19,3 +19,22 @@ export function safePath(value: unknown): string | undefined {
     return /^[a-z_-]{1,40}$/i.test(word) || /^v\d{1,2}$/i.test(word) ? word : part ? "[redacted]" : "";
   }).join("/").slice(0, 120);
 }
+
+/**
+ * The safe path (safePath) of a request's URL, such as Workers Logs' `$workers.event.request.url`,
+ * or of a bare path. The host, any credentials, the query string and the fragment are dropped
+ * first. Undefined for anything that isn't an http(s) URL or a path.
+ *
+ * scripts/check-cloudflare.mjs has a copy for record:cloudflare; queries.test.ts keeps them equal.
+ */
+export function requestPath(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  if (value.startsWith("/")) return safePath(value);
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  return url.protocol === "http:" || url.protocol === "https:" ? safePath(url.pathname) : undefined;
+}
