@@ -181,12 +181,7 @@ function landedText(change: SuspectedChange, incident: Incident, separator: stri
   return landed ? `${separator}${escapeMarkdown(landed)}` : "";
 }
 
-/**
- * A change as the feed names it: its ref and title, linked when the url is https (GitHub titles
- * and Cloudflare audit descriptions are untrusted, so they are escaped, and without that link
- * signalMarkdown keeps them from making links of their own), with a "(simulated)" label on the
- * recorded stand-in history.
- */
+/** The lead's level and evidence after " · ", as text that can't make links; empty when it shows none. */
 function confidenceMarkdown(change: SuspectedChange): string {
   const text = confidenceText(change);
   return text ? ` · ${signalMarkdown(text)}` : "";
@@ -201,6 +196,12 @@ function extraLines(change: SuspectedChange): string {
   ].map((line) => (line ? `\n${line}` : "")).join("");
 }
 
+/**
+ * A change as the feed names it: its ref and title, linked when the url is https (GitHub titles
+ * and Cloudflare audit descriptions are untrusted, so they are escaped, and without that link
+ * signalMarkdown keeps them from making links of their own), with a "(simulated)" label on the
+ * recorded stand-in history.
+ */
 function suspectLabel(change: SuspectedChange, withLabel = true): string {
   const url = httpsUrl(change.url);
   const named = url ? `[${escapeMarkdown(`${change.ref} ${change.title}`)}](${url})` : signalMarkdown(`${change.ref} ${change.title}`);

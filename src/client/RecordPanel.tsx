@@ -1,11 +1,10 @@
 import { useState } from "react";
-import type { ChannelHealth, Incident, IncidentSnapshot, Job, JobStep, Role } from "../shared/incident";
+import type { ChannelHealth, Incident, IncidentSnapshot, Job, JobStep, Role, SuspectedChange } from "../shared/incident";
 import { isNamed } from "../shared/roles";
 import { formatTime, formatDateTime } from "./api";
 import { Markdown } from "./Markdown";
 import { RoleDecisionButtons, type RoleDecider } from "./RoleConfirm";
 import { MeasuredImpactFact, SignalsSection } from "./SignalsSection";
-import type { SuspectedChange } from "../shared/incident";
 import { changeTiming, commitLinkText, httpsUrl, leadDetails, orderForDisplay, suspectBadge } from "../shared/suspects";
 import { SuspectDecisionButtons, type SuspectDecider } from "./SuspectDecision";
 
