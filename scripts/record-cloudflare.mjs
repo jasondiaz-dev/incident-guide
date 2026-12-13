@@ -9,6 +9,7 @@ import {
   cloudflareReads, credentialProblem, exceptionsBody, requestPath, seriesBody, seriesQuery, unknownFields,
 } from "./check-cloudflare.mjs";
 import { NOT_A_CHANGE, TAIL_SESSION, auditPath, deploySettings } from "../src/worker/changes/audit-rules.mjs";
+import { logTime } from "../src/worker/signals/log-time.mjs";
 
 const FIXTURE = new URL("../src/worker/signals/fixtures/checkout-5xx.json", import.meta.url);
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -105,7 +106,7 @@ async function recordMinutes(reads, worker, from, to, versionKey) {
   if (list(telemetry.aggregates).length >= body.limit || list(telemetry.series).some((row) => list(row?.data).length >= body.limit)) {
     throw new Error("Workers Logs hit the 2,000-group limit. Record a shorter run.");
   }
-  const logs = bucketRows(list(telemetry.series), (row) => row?.time);
+  const logs = bucketRows(list(telemetry.series), (row) => logTime(row?.time));
 
   const minutes = [];
   for (let at = from; at < to; at += MINUTE) {

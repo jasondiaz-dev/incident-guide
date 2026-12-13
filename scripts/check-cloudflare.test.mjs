@@ -236,7 +236,7 @@ const recordAt = Date.parse(rollback) + 20 * 60_000;
 // A Cloudflare account during a recorded #20 run, with these audit entries (and these deployments
 // before the good one at 09:00, such as a rehearsal earlier that day). logs: false returns no
 // Workers Logs rows.
-function recordingFetcher(audit, { earlier = [], logs = true } = {}) {
+function recordingFetcher(audit, { earlier = [], logs = true, zoneless = false } = {}) {
   const deploy = (version_id, created_on) => ({ created_on, versions: [{ version_id, percentage: 100 }] });
   return async (url, { body }) => {
     if (url.pathname.endsWith("/deployments")) return v4({ deployments: [
@@ -268,7 +268,9 @@ function recordingFetcher(audit, { earlier = [], logs = true } = {}) {
     // As Workers Logs do, an event without a group-by key is left out.
     const asked = query.parameters.groupBys.map(({ value }) => value);
     const data = logs && asked.every((key) => key in values) ? [{ value: 7, groups: asked.map((key) => ({ key, value: values[key] })) }] : [];
-    return v4({ calculations: [{ series: [{ time: query.timeframe.from, data }] }] });
+    // Workers Logs give the time without a zone (UTC), as the zoneless option mimics.
+    const time = zoneless ? new Date(query.timeframe.from).toISOString().slice(0, 19).replace("T", " ") : query.timeframe.from;
+    return v4({ calculations: [{ series: [{ time, data }] }] });
   };
 }
 
@@ -291,6 +293,12 @@ test("records minute segments with scrubbed exception and audit metadata", async
     "owner@example.test", "198.51.100.1", "private-name", "private-ray", "secret=1", "cart=1", "acme-checkout.internal"]) {
     assert.ok(!json.includes(value), value);
   }
+});
+
+test("reads zoneless Workers Logs times as UTC, so each segment keeps its logs", async () => {
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher([], { zoneless: true }) });
+  assert.deepEqual(Object.values(fixture.segments).map((segment) => segment.length), [30, 3, 10]);
+  for (const segment of Object.values(fixture.segments)) assert.equal(segment[0].logs.length, 1);
 });
 
 test("refuses to record when Workers Logs return no request groups while Analytics count requests", async () => {
