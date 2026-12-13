@@ -44,7 +44,7 @@ test("falls back to user token verification and reduced analytics, and reports m
     if (url.pathname.endsWith("/telemetry/keys")) {
       assert.equal(init.method, "POST");
       const { keyNeedle } = JSON.parse(init.body);
-      return v4(keyNeedle.value.endsWith(".path") ? [{ key: keyNeedle.value }] : []);
+      return v4(keyNeedle.value.endsWith(".url") ? [{ key: keyNeedle.value }] : []);
     }
     if (url.pathname.endsWith("/telemetry/values")) {
       const { key } = JSON.parse(init.body);
@@ -75,6 +75,9 @@ test("falls back to user token verification and reduced analytics, and reports m
   assert.ok(result.lines.every(({ ok, optional }) => ok || optional));
   assert.ok(result.lines.some(({ ok, text }) => !ok && text.includes("refused datetimeMinute")));
   assert.ok(result.lines.some(({ ok, text }) => !ok && text.includes("scriptVersion.id")));
+  // The Guide groups paths by the request URL, so that is the key looked up.
+  assert.ok(result.lines.some(({ ok, text }) => ok && text.includes("$workers.event.request.url: found.")));
+  assert.ok(!result.lines.some(({ text }) => text.includes("$workers.event.request.path")));
   // The query the Guide sends ran dry, and the account's event types and outcomes are shown.
   assert.ok(result.lines.some(({ ok, text }) => ok && text.includes("ran dry (run.dry is true)")));
   assert.ok(result.lines.some(({ ok, text }) => ok && text.includes("$metadata.type: cf-worker-event found.")));
@@ -128,7 +131,7 @@ test("check:cloudflare passes when only optional fields and Logs keys are missin
   assert.equal(run.status, 0, run.output);
   assert.match(run.output, /ok +Analytics limits: maxDuration 60, maxPageSize 5000, notOlderThan 100\./);
   assert.match(run.output, /skip .*refused datetimeMinute/);
-  assert.match(run.output, /skip .*\$workers\.event\.request\.path/);
+  assert.match(run.output, /skip .*\$workers\.event\.request\.url/);
   assert.doesNotMatch(run.output, /^FIX/m);
   assert.ok(!run.output.includes(env.CLOUDFLARE_READ_TOKEN));
 });
@@ -165,6 +168,55 @@ test("reports a FIX when the audit log refuses the view filter or still returns 
   assert.deepEqual(await fixes(() => v4([{ id: "a", action: { type: "update" } }])), []);
 });
 
+// An account whose Workers Logs answer the Guide's path and status queries with these rows.
+async function pathLines(paths, statuses) {
+  const result = await checkCloudflareAccess(env, {
+    fetcher: async (url, init) => {
+      const { pathname } = url;
+      if (pathname.endsWith("/tokens/verify")) return v4({ status: "active" });
+      if (pathname.endsWith("/graphql")) return graphql({ workersInvocationsAdaptive: [], byStatus: [] });
+      if (pathname.endsWith("/deployments")) return v4({ deployments: [] });
+      if (pathname.endsWith("/versions")) return v4({ items: [] });
+      if (pathname.endsWith("/telemetry/query")) {
+        const body = JSON.parse(init.body);
+        assert.equal(body.dry, true);
+        const rows = { "incident-guide-paths": paths, "incident-guide-statuses": statuses }[body.queryId];
+        if (rows) return v4({ run: { id: "run", dry: true }, calculations: [{ calculation: "count", alias: "requests", aggregates: rows }] });
+        return v4({ run: { id: "run", dry: true }, events: { events: [] } });
+      }
+      return v4([]);
+    },
+  });
+  return result.lines.filter(({ text }) => text.startsWith("acme-checkout Logs paths:"));
+}
+
+test("runs the Guide's path query and says when it groups none of the requests Workers Logs counted", async () => {
+  const status = (count, value) => ({ count, groups: [
+    { key: "$workers.event.response.status", value }, { key: "$workers.outcome", value: value ? "ok" : "exception" },
+  ] });
+  // Live on acme-checkout: the Logs counted 550 requests, and grouping by the path returned none.
+  assert.deepEqual(await pathLines([], [status(540, 200), status(10, 0)]), [{
+    ok: false,
+    optional: true,
+    text: "acme-checkout Logs paths: the Guide's query returned no URL groups, though Workers Logs counted 550 requests in the last hour. Findings will say request paths are unavailable.",
+  }]);
+  const byUrl = (count, path) => ({ count, groups: [
+    { key: "$workers.event.request.url", value: `https://acme-checkout.internal${path}` },
+    { key: "$workers.event.response.status", value: 200 },
+    { key: "$workers.outcome", value: "ok" },
+  ] });
+  assert.deepEqual(await pathLines([byUrl(352, "/checkout"), byUrl(198, "/cart?id=1")], [status(550, 200)]), [{
+    ok: true,
+    optional: true,
+    text: "acme-checkout Logs paths: the Guide's query found 550 requests in 2 URL groups in the last hour.",
+  }]);
+  assert.deepEqual(await pathLines([], []), [{
+    ok: false,
+    optional: true,
+    text: "acme-checkout Logs paths: no invocation logs in the last hour, so the path query is unconfirmed.",
+  }]);
+});
+
 test("does not send a mutation or an unlisted request", async () => {
   const reads = cloudflareReads(env, () => assert.fail("Unexpected fetch"));
   assert.ok(reads.graphql("mutation ChangeSettings { viewer }").problem);
@@ -181,7 +233,7 @@ const rollback = "2026-01-05T10:02:00.000Z";
 const recordAt = Date.parse(rollback) + 20 * 60_000;
 
 // A Cloudflare account during a recorded #20 run, with these audit entries.
-function recordingFetcher(audit) {
+function recordingFetcher(audit, { logs = true } = {}) {
   const deploy = (version_id, created_on) => ({ created_on, versions: [{ version_id, percentage: 100 }] });
   return async (url, { body }) => {
     if (url.pathname.endsWith("/deployments")) return v4({ deployments: [
@@ -199,15 +251,20 @@ function recordingFetcher(audit) {
     if (url.pathname.endsWith("/audit")) return v4(audit);
     assert.ok(url.pathname.endsWith("/telemetry/query"));
     const query = JSON.parse(body);
+    // Requests through a service binding: the URL is set, the request path isn't.
     if (query.view === "events") return v4({ events: { events: [{
       $metadata: { error: "TypeError: owner@example.test at 198.51.100.1" },
-      $workers: { scriptVersion: { id: bad }, event: { request: { path: "/checkout/12345?secret=1" } } },
+      $workers: { scriptVersion: { id: bad }, event: { request: { url: "https://acme-checkout.internal/checkout/12345?secret=1" } } },
     }] } });
-    return v4({ calculations: [{ series: [{ time: query.timeframe.from, data: [{ value: 7, groups: [
-      { key: "$workers.event.request.path", value: "/checkout" },
-      { key: "$workers.event.response.status", value: 500 },
-      { key: "$workers.outcome", value: "exception" },
-    ] }] }] }] });
+    const values = {
+      "$workers.event.request.url": "https://acme-checkout.internal/checkout?cart=1",
+      "$workers.event.response.status": 500,
+      "$workers.outcome": "exception",
+    };
+    // As Workers Logs do, an event without a group-by key is left out.
+    const asked = query.parameters.groupBys.map(({ value }) => value);
+    const data = logs && asked.every((key) => key in values) ? [{ value: 7, groups: asked.map((key) => ({ key, value: values[key] })) }] : [];
+    return v4({ calculations: [{ series: [{ time: query.timeframe.from, data }] }] });
   };
 }
 
@@ -227,9 +284,17 @@ test("records minute segments with scrubbed exception and audit metadata", async
   assert.equal(fixture.exceptions[0].$workers.event.request.path, "/checkout/[redacted]");
   const json = JSON.stringify(fixture);
   for (const value of [good, bad, env.CLOUDFLARE_READ_TOKEN, env.CLOUDFLARE_READ_ACCOUNT_ID,
-    "owner@example.test", "198.51.100.1", "private-name", "private-ray", "secret=1"]) {
-    assert.ok(!json.includes(value));
+    "owner@example.test", "198.51.100.1", "private-name", "private-ray", "secret=1", "cart=1", "acme-checkout.internal"]) {
+    assert.ok(!json.includes(value), value);
   }
+});
+
+test("refuses to record when Workers Logs return no request groups while Analytics count requests", async () => {
+  // A fixture without Logs rows would replay with no paths and no HTTP statuses.
+  await assert.rejects(
+    recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher([], { logs: false }) }),
+    /Workers Logs returned no request groups/,
+  );
 });
 
 test("keeps a recorded audit entry's script upload, deployment, version or settings kind", async () => {

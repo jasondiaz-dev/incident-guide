@@ -119,10 +119,16 @@ export async function readSignals(
     breakdown.statuses.push(...statuses);
     breakdown.exceptions = exceptions;
     breakdown.missing.push(...missing);
-    // A breakdown at Workers Logs' group limit may have lost its less common groups.
+    // Workers Logs leave out every event without a group-by key, so no paths while the series
+    // counted requests in the scope means the paths couldn't be read, not that there were none.
+    if (!paths.length && series.buckets.some((bucket) => bucket.minute >= scopeFrom && bucket.requests > 0)) {
+      breakdown.missing.push("paths");
+    }
+    // A breakdown at Workers Logs' group limit may have lost its less common groups. The paths
+    // are grouped by URL, so the limit counts URLs (query strings included), not paths.
     if (truncated.includes("paths")) {
       partial = true;
-      notes.push(`Workers Logs returned the most path groups one query gives (${GROUP_LIMIT.toLocaleString("en-US")}), so the path breakdown covers the busiest paths only.`);
+      notes.push(`Workers Logs returned the most URL groups one query gives (${GROUP_LIMIT.toLocaleString("en-US")}), so the path breakdown covers the busiest URLs only.`);
     }
     if (truncated.includes("statuses")) {
       partial = true;

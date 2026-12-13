@@ -1,5 +1,5 @@
 import { redactLogText } from "./findings";
-import { safePath } from "./paths";
+import { requestPath } from "./paths";
 import {
   TELEMETRY_KEYS,
   TELEMETRY_QUERY_IDS,
@@ -35,7 +35,7 @@ function serviceFilter(worker: string): TelemetryFilter {
 
 /**
  * Only invocation logs: a count over every row would add each console.log line as a request, and
- * those rows carry the path but no response status.
+ * those rows carry the request but no response status.
  */
 const INVOCATIONS: TelemetryFilter = { key: TELEMETRY_KEYS.type, operation: "eq", type: "string", value: "cf-worker-event" };
 
@@ -72,10 +72,12 @@ export function pathsBody(window: ReadWindow): TelemetryQueryBody {
     parameters: {
       filters: [serviceFilter(window.worker), INVOCATIONS],
       calculations: [{ operator: "count", alias: COUNT_ALIAS }],
-      // The outcome too: a request that threw, or ran out of CPU or memory, has no response status,
-      // so only the outcome says it failed (failedRow, as in the series).
+      // By URL, not by request path: a query leaves out every event without one of its group-by
+      // keys, and a request through a service binding has no path. The outcome too: a request
+      // that threw, or ran out of CPU or memory, has no HTTP status (Workers Logs give 0), so only
+      // the outcome says it failed (failedRow, as in the series).
       groupBys: [
-        { type: "string", value: TELEMETRY_KEYS.path },
+        { type: "string", value: TELEMETRY_KEYS.url },
         { type: "number", value: TELEMETRY_KEYS.status },
         { type: "string", value: TELEMETRY_KEYS.outcome },
       ],
@@ -156,8 +158,8 @@ const NOT_FAILED = new Set(["ok", "canceled", "responseStreamDisconnected"]);
 
 /**
  * One rule for a failed request, in the series and on a path: an outcome other than success (a
- * thrown request has no response status) or a response status of 500 or more. Undefined when the
- * row has neither, so it can't be counted.
+ * thrown request has no HTTP status: Workers Logs give 0) or a response status of 500 or more.
+ * Undefined when the row has neither, so it can't be counted.
  */
 function failedRow(row: TelemetryAggregate): boolean | undefined {
   const outcome = group(row, TELEMETRY_KEYS.outcome);
@@ -199,9 +201,10 @@ function pathStats(aggregates: TelemetryAggregate[]): PathStat[] {
   for (const row of aggregates) {
     const requests = matchingEvents(row);
     if (requests === undefined) continue;
-    // Anyone can send a request path, and it can carry an email, an id or a token, so only plain
-    // words are kept (safePath). Paths that differ only in the rest count as one.
-    const path = safePath(group(row, TELEMETRY_KEYS.path));
+    // Anyone can send a request URL, and its path can carry an email, an id or a token, so only
+    // the path's plain words are kept (requestPath). URLs that differ only in the rest, the query
+    // string included, count as one path.
+    const path = requestPath(group(row, TELEMETRY_KEYS.url));
     if (!path) continue;
     const stat = paths.get(path) ?? { path, requests: 0, failed: 0 };
     stat.requests += requests;
@@ -269,8 +272,11 @@ export async function readLogScope(client: CloudflareClient, window: ReadWindow)
   // The status query's totals; without it, the paths' only when they weren't cut short.
   const statusSource = byStatus ?? (byPath && !byPath.full ? byPath : undefined);
   const statuses = statusSource ? statusTotals(statusSource.rows) : [];
+  // Requests the status totals counted. No path rows while there were requests means the paths
+  // couldn't be read (an event without a URL is left out), not that the Worker was quiet.
+  const counted = byStatus?.rows.some((row) => (matchingEvents(row) ?? 0) > 0) ?? false;
   const missing: MissingPart[] = [];
-  if (!byPath || (byPath.rows.length && !paths.length)) missing.push("paths");
+  if (!byPath || (!paths.length && (byPath.rows.length > 0 || counted))) missing.push("paths");
   if (!statusSource || (statusSource.rows.length && !statuses.length)) missing.push("statuses");
   if (!Array.isArray(events)) missing.push("exceptions");
   const truncated: LogScope["truncated"] = [];

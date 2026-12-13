@@ -133,7 +133,7 @@ describe("simulated Cloudflare", () => {
     const paths = logs(TELEMETRY_QUERY_IDS.paths, 0, 2);
     paths.chartType = "aggregate";
     paths.parameters.groupBys = [
-      { type: "string", value: TELEMETRY_KEYS.path },
+      { type: "string", value: TELEMETRY_KEYS.url },
       { type: "number", value: TELEMETRY_KEYS.status },
       { type: "string", value: TELEMETRY_KEYS.version },
     ];
@@ -144,12 +144,26 @@ describe("simulated Cloudflare", () => {
       value: 11,
       sampleInterval: 1,
       groups: [
-        { key: TELEMETRY_KEYS.path, value: "/checkout" },
+        { key: TELEMETRY_KEYS.url, value: `https://${SIMULATED_WORKER}.internal/checkout` },
         { key: TELEMETRY_KEYS.status, value: 500 },
         { key: TELEMETRY_KEYS.version, value: bad },
       ],
     });
     expect(fake.calls).toBe(2);
+  });
+
+  it("leaves out events that lack a group-by key, as Workers Logs do", async () => {
+    // The recorded Worker gets its requests through a service binding: the URL is set, the
+    // request path isn't, so grouping by the path returns nothing.
+    const fake = client(3, 6);
+    const byPath = logs(TELEMETRY_QUERY_IDS.paths, 0, 2);
+    byPath.chartType = "aggregate";
+    byPath.parameters.groupBys = [
+      { type: "string", value: "$workers.event.request.path" },
+      { type: "number", value: TELEMETRY_KEYS.status },
+    ];
+    const response = await fake.telemetry<TelemetryQueryResponse>("query", byPath);
+    expect(response.result.calculations![0]!.aggregates).toEqual([]);
   });
 
   it("time-shifts raw exception samples into the fault window", async () => {
