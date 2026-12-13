@@ -378,6 +378,32 @@ test("leaves out the script-settings patch of any deploy, recorded or not, and k
   assert.ok(fixture.audit.every(({ action, raw }) => !action.description && !SCRIPT_SETTINGS.test(auditPath(raw?.uri))));
 });
 
+test("records the audit entries nearest the fault that the ranking can read, not views or unnamed reads", async () => {
+  const account = `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}`;
+  const end = "2026-01-05T10:20:00.000Z";
+  const read = (index) => ({
+    action: { time: new Date(Date.parse(end) - index * 1000).toISOString(), type: "create", result: "success", description: "Run a query" },
+    resource: { scope: "accounts" },
+    raw: { uri: `${account}/workers/observability/telemetry/query` },
+  });
+  const live = [
+    ...Array.from({ length: 25 }, (_, index) => read(index)),
+    ...Array.from({ length: 5 }, (_, index) => ({ ...read(30 + index), action: { ...read(30 + index).action, type: "view" } })),
+    { // the deploy's subdomain entry
+      action: { time: "2026-01-05T10:00:01.000Z", type: "create", result: "success", description: "Update Worker Script Subdomain" },
+      resource: { scope: "accounts", product: "workers", type: "script", id: "acme-checkout" },
+      raw: { uri: `${account}/workers/scripts/acme-checkout/subdomain` },
+    },
+    { // a settings change 5 minutes before the fault
+      action: { time: "2026-01-05T09:55:00.000Z", type: "update", result: "success" },
+      resource: { scope: "accounts", product: "workers", type: "script", id: "acme-checkout" },
+      raw: { uri: `${account}/workers/scripts/acme-checkout/settings` },
+    },
+  ];
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
+  assert.deepEqual(fixture.audit.map(({ offsetMin, raw }) => [offsetMin, raw?.uri]), [[-5, "/workers/scripts/acme-checkout/settings"]]);
+});
+
 test("keeps a tail session's description, and no other, so the replay drops it too", async () => {
   const live = ["Start Worker Tail", "Stop Worker Tail", "Updated by owner@example.test"].map((description) => ({
     action: { time: fault, type: "create", result: "success", description },

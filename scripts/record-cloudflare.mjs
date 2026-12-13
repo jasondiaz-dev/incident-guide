@@ -8,7 +8,7 @@ import {
   MINUTE, WORKER_NAME, FULL_FEATURES, REDUCED_FEATURES, TELEMETRY_KEYS,
   cloudflareReads, credentialProblem, exceptionsBody, requestPath, seriesBody, seriesQuery, unknownFields,
 } from "./check-cloudflare.mjs";
-import { NOT_A_CHANGE, TAIL_SESSION, auditPath, deploySettings } from "../src/worker/changes/audit-rules.mjs";
+import { ACCOUNT_SCOPES, NOT_A_CHANGE, TAIL_SESSION, auditPath, deploySettings } from "../src/worker/changes/audit-rules.mjs";
 import { logTime } from "../src/worker/signals/log-time.mjs";
 
 const FIXTURE = new URL("../src/worker/signals/fixtures/checkout-5xx.json", import.meta.url);
@@ -238,9 +238,12 @@ function scriptUri(uri, worker) {
 }
 
 /**
- * The audit log from 6 hours before the fault. `deployed` is every deployment's time, recorded or
- * not: the script-settings patch of a deploy (a rehearsal's, the rollback's) is left out here, by
- * the times to the second, since the fixture keeps only two deployments for the replay to judge by.
+ * The audit log from 6 hours before the fault: the 20 entries nearest the fault that the ranking
+ * can consider (newest first), so not views, and not an unnamed entry whose scope isn't one of
+ * ACCOUNT_SCOPES (Cloudflare logs its read-only API calls as such creates). `deployed` is every
+ * deployment's time, recorded or not: the settings, subdomain and schedules writes of a deploy (a
+ * rehearsal's, the rollback's) are left out here, by the times to the second, since the fixture
+ * keeps only two deployments for the replay to judge by.
  */
 async function recordAudit(reads, worker, fault, end, deployed) {
   const since = iso(fault - 6 * 60 * MINUTE);
@@ -249,10 +252,16 @@ async function recordAudit(reads, worker, fault, end, deployed) {
   const audit = requireResult(reply, "Audit log", (data) => data?.result);
   return list(audit).filter((entry) => {
     const time = Date.parse(entry?.action?.time);
-    if (!Number.isFinite(time) || !["create", "update", "delete", "view"].includes(entry.action.type)) return false;
+    if (!Number.isFinite(time) || !["create", "update", "delete"].includes(entry.action.type)) return false;
     const script = typeof entry.raw?.uri === "string" && entry.raw.uri.match(/\/workers\/scripts\/([^/?]+)/)?.[1];
+    const scope = typeof entry.resource?.scope === "string" ? entry.resource.scope.trim().toLowerCase() : "";
+    if (!script && scope && !ACCOUNT_SCOPES.includes(scope)) return false;
     return (!script || script === worker) && !deploySettings(entry, deployed);
-  }).slice(0, 20).map((entry, index) => {
+  }).map((entry) => ({ entry, distance: Math.abs(Date.parse(entry.action.time) - fault) }))
+    .sort((a, b) => a.distance - b.distance || Date.parse(a.entry.action.time) - Date.parse(b.entry.action.time))
+    .slice(0, 20).map(({ entry }) => entry)
+    .sort((a, b) => Date.parse(b.action.time) - Date.parse(a.action.time))
+    .map((entry, index) => {
     const type = entry.resource?.type;
     const product = entry.resource?.product;
     const uri = scriptUri(entry.raw?.uri, worker);

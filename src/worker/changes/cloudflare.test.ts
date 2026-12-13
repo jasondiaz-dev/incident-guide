@@ -12,6 +12,7 @@ import type {
   ResultInfo,
   WorkerVersion,
 } from "../signals/types";
+import { SCRIPT_SETTINGS, deploySettings } from "./audit-rules.mjs";
 import { auditCandidates, cloudflareChanges, deploymentCandidates, isRollback } from "./cloudflare";
 import { commitUrlOf, suggestedFixOf } from "./confidence";
 import { linkWorkerDeploys } from "./score";
@@ -355,6 +356,33 @@ describe("Cloudflare audit candidates", () => {
       entry("other-path", at(3, 3), "Patch Worker Script Settings", `${script}/settings`),
     ], context, [deploy("bad-deploy", 3, bad)]);
     expect(kept.map(({ url }) => url.slice(url.indexOf("#") + 1))).toEqual(["no-uri-later", "other-path"]);
+  });
+
+  it("folds a deploy's subdomain and schedules writes into it, and keeps one on its own", () => {
+    const at = (minute: number, seconds = 0) => new Date(since + minute * 60_000 + seconds * 1000).toISOString();
+    const write = (id: string, time: string, path: string) => audit(id, {
+      action: { type: "create", result: "success", time, description: "Update Worker Script Subdomain" },
+      resource: {},
+      raw: { uri: `/accounts/a${script}/${path}` },
+    });
+    const deployments = [deploy("bad-deploy", 3, bad)];
+    expect(auditCandidates([write("sub", at(3, 1), "subdomain"), write("cron", at(3, 1), "schedules")], context, deployments)).toEqual([]);
+    const later = [write("sub", at(13), "subdomain"), write("cron", at(13), "schedules")];
+    expect(auditCandidates(later, context, deployments)).toHaveLength(2);
+  });
+
+  it("knows a deploy's settings, subdomain and schedules writes by uri or description", () => {
+    const deployed = [Date.parse(iso(3))];
+    const entry = (seconds: number, uri?: string, description = "x") => ({
+      action: { time: new Date(deployed[0] + seconds * 1000).toISOString(), description },
+      raw: uri ? { uri: `/accounts/a${uri}` } : {},
+    });
+    expect(deploySettings(entry(1, `${script}/subdomain`), deployed)).toBe(true);
+    expect(deploySettings(entry(1, `${script}/schedules`), deployed)).toBe(true);
+    expect(deploySettings(entry(180, `${script}/subdomain`), deployed)).toBe(false);
+    expect(deploySettings(entry(1, undefined, "Update Worker Script Subdomain"), deployed)).toBe(true);
+    expect(deploySettings(entry(1, undefined, "Update Worker Script Schedules (Cron Triggers)"), deployed)).toBe(true);
+    expect(SCRIPT_SETTINGS.test(`${script}/settings`)).toBe(false);
   });
 
   it("lists only the deployment when a tail starts and wrangler patches settings in the deploy's minute", async () => {
