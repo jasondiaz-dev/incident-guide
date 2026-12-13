@@ -105,6 +105,9 @@ describe("findChanges", () => {
         reason: "reason for PR #48",
         status: "suspected",
         simulated: true,
+        confidence: "medium",
+        evidence: "deployed 2 min before the start; no version data",
+        suggestedFix: "Revert PR #48",
       },
       {
         source: "github",
@@ -118,6 +121,9 @@ describe("findChanges", () => {
         reason: "reason for commit 3f9a2c1",
         status: "suspected",
         simulated: true,
+        confidence: "low",
+        evidence: "committed 50 min before the start",
+        suggestedFix: "Revert commit 3f9a2c1",
       },
     ]);
     expect(calls).toEqual([["PR #48", "commit 3f9a2c1"]]);
@@ -465,9 +471,34 @@ describe("findChanges with Cloudflare", () => {
         reason: "reason for deploy 7f3a9c1",
         status: "suspected",
         simulated: true,
+        confidence: "high",
+        evidence: "deployed 2 min before the onset; its version 7f3a9c1 carries 98% of failures",
+        suggestedFix: "Roll back acme-checkout to version 1b2c3d4, the one live before this deploy",
       },
     ]);
     expect(result).toMatchObject({ complete: true, checked: 3, detail: "1 change worth a look in acme-checkout (simulated Cloudflare): deploy 7f3a9c1" });
+  });
+
+  it("links and reverts an unfolded deployment's commit only in the one mapped repository, and still suggests the rollback (#63)", async () => {
+    const live: LiveCloudflareTarget = { source: "cloudflare", accountId: "0".repeat(32), token: "t", service: "checkout", worker: WORKER };
+    const run = async (linkRepos: string[]) =>
+      (
+        await findChanges(
+          env,
+          measured,
+          { ...CLOUDFLARE_ONLY, simulated: false, cloudflare: live, linkRepos },
+          { now: NOW, cloudflareFor: () => simulatedWorker(T).source, writeReasons: stubReasons().writeReasons },
+        )
+      ).found[0];
+    const rollback = "Roll back acme-checkout to version 1b2c3d4, the one live before this deploy";
+    expect(await run(["acme/checkout"])).toMatchObject({
+      ref: "deploy 7f3a9c1",
+      commitUrl: "https://github.com/acme/checkout/commit/9c4e7b2",
+      suggestedFix: `${rollback}; then revert commit 9c4e7b2`,
+    });
+    const unsure = await run(["acme/checkout", "acme/platform"]);
+    expect(unsure).not.toHaveProperty("commitUrl");
+    expect(unsure).toMatchObject({ suggestedFix: rollback });
   });
 
   it("weighs a deployment by the metrics' version split, when the split is this Worker's", async () => {

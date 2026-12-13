@@ -107,7 +107,16 @@ export function mergeSuspects(
 
 /** A stored change updated from a scan that found it again; the same object when nothing differs. */
 function refreshed(entry: SuspectedChange, again: SuspectedChange): SuspectedChange {
-  const { outdated: _outdated, simulated: _simulated, aliases: _aliases, ...rest } = entry;
+  const {
+    outdated: _outdated,
+    simulated: _simulated,
+    aliases: _aliases,
+    confidence: _confidence,
+    evidence: _evidence,
+    commitUrl: _commitUrl,
+    suggestedFix: _suggestedFix,
+    ...rest
+  } = entry;
   const aliases = [...new Set([...(entry.aliases ?? []), ...(again.aliases ?? [])])].filter((url) => url !== entry.url);
   const next: SuspectedChange = {
     ...rest,
@@ -118,6 +127,10 @@ function refreshed(entry: SuspectedChange, again: SuspectedChange): SuspectedCha
     at: again.at,
     score: again.score,
     reason: entry.reason || again.reason,
+    ...(again.confidence ? { confidence: again.confidence } : {}),
+    ...(again.evidence ? { evidence: again.evidence } : {}),
+    ...(again.commitUrl ? { commitUrl: again.commitUrl } : {}),
+    ...(again.suggestedFix ? { suggestedFix: again.suggestedFix } : {}),
     ...(again.simulated ? { simulated: true as const } : {}),
     ...(aliases.length ? { aliases } : {}),
   };

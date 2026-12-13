@@ -185,6 +185,14 @@ export type SuspectedChange = {
    * decision or a lookup by either url names it (src/shared/suspects.ts).
    */
   aliases?: string[];
+  /** How surely it is the cause (#63); unset on records from before #63. Only a person's decision settles it. */
+  confidence?: SuspectConfidence;
+  /** One line of what the level rests on, computed in code. */
+  evidence?: string;
+  /** The change's GitHub link: its own, or the commit link of a Cloudflare deploy when its repository is certain. */
+  commitUrl?: string;
+  /** What to do about it, computed in code: "Revert PR #48", or a rollback to the version live before it. */
+  suggestedFix?: string;
 };
 
 /** The last look for recent changes, for the record panel's status line. */

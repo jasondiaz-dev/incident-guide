@@ -115,6 +115,15 @@ describe("changePlan with Cloudflare (#19)", () => {
     expect(changePlan(env(real), checkout)).toMatchObject({ source: "github", simulated: false, cloudflare: SIMULATED_WORKER });
   });
 
+  it("names the service's repositories for commit links when Cloudflare is live, with or without a GitHub token (#63)", () => {
+    metricsPlan.mockReturnValue(LIVE_WORKER);
+    const { GITHUB_TOKEN: _token, ...noToken } = real;
+    expect(changePlan(env(noToken), checkout)).toMatchObject({ source: "none", linkRepos: ["acme/checkout"] });
+    expect(changePlan(env(real), checkout)).toMatchObject({ source: "github", linkRepos: ["acme/checkout"] });
+    metricsPlan.mockReturnValue(SIMULATED_WORKER);
+    expect(changePlan(env(real), checkout)).not.toHaveProperty("linkRepos");
+  });
+
   it("reads Cloudflare alone when GitHub is skipped, keeping GitHub's reason", () => {
     metricsPlan.mockReturnValue(SIMULATED_WORKER);
     expect(changePlan(env({ SIMULATED_CHANNELS: "slack,jira,cloudflare" }), checkout)).toEqual({

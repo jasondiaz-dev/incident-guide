@@ -134,6 +134,11 @@ export type ScanPlan = {
   cloudflare?: CloudflareTarget;
   /** Why GitHub isn't read, when only Cloudflare is (`source` "none"); the skip text GitHub alone would give. */
   githubSkip?: string;
+  /**
+   * The repositories mapped to the service, for commit links: set only when Cloudflare is read
+   * live (a deployment's commit is then real), with or without a GitHub token. Never a stand-in.
+   */
+  linkRepos?: string[];
 };
 
 /** A plan, or why there is nothing to scan (shown as the scan's detail). */
@@ -149,9 +154,13 @@ export type ChangePlan = ScanPlan | { skip: string };
 export function changePlan(env: Env, incident: Pick<Incident, "service" | "workspace">): ChangePlan {
   if (!incident.service) return { skip: "Waiting for the affected service" };
   const service = normalizeService(incident.service) ?? incident.service;
-  const github = githubPlan(env, incident, service);
+  let mapped: Map<string, RepoScope[]> | undefined;
+  const mappedRepositories = () => (mapped ??= parseRepositories(changeSettings(env).GITHUB_REPOSITORIES));
+  const github = githubPlan(env, incident, service, mappedRepositories);
   const cloudflare = cloudflareTarget(env, incident);
   if (!cloudflare) return github;
+  const repos = cloudflare.source === "cloudflare" ? (mappedRepositories().get(service) ?? []).map((scope) => scope.repo) : [];
+  const linkRepos = repos.length > 0 ? { linkRepos: repos } : {};
   if ("skip" in github) {
     return {
       source: "none",
@@ -161,9 +170,10 @@ export function changePlan(env: Env, incident: Pick<Incident, "service" | "works
       simulated: cloudflare.source === "simulated",
       cloudflare,
       githubSkip: github.skip,
+      ...linkRepos,
     };
   }
-  return { ...github, simulated: github.simulated && cloudflare.source === "simulated", cloudflare };
+  return { ...github, simulated: github.simulated && cloudflare.source === "simulated", cloudflare, ...linkRepos };
 }
 
 let planFailureWarned = false;
@@ -188,8 +198,13 @@ function cloudflareTarget(env: Env, incident: Pick<Incident, "service" | "worksp
 }
 
 /** GitHub's part of the plan (#17), or why GitHub is skipped. */
-function githubPlan(env: Env, incident: Pick<Incident, "workspace">, service: string): ScanPlan | { skip: string } {
-  const { GITHUB_TOKEN, GITHUB_REPOSITORIES } = changeSettings(env);
+function githubPlan(
+  env: Env,
+  incident: Pick<Incident, "workspace">,
+  service: string,
+  mapped: () => Map<string, RepoScope[]>,
+): ScanPlan | { skip: string } {
+  const { GITHUB_TOKEN } = changeSettings(env);
   const { CHANNELS_WORKSPACE } = channelSettings(env);
   const token = GITHUB_TOKEN?.trim();
   if (token && CHANNELS_WORKSPACE && incident.workspace === CHANNELS_WORKSPACE) {
@@ -197,7 +212,7 @@ function githubPlan(env: Env, incident: Pick<Incident, "workspace">, service: st
       console.warn("GITHUB_TOKEN isn't a fine-grained token, so GitHub changes are skipped. Use a read-only fine-grained token.");
       return { skip: "GITHUB_TOKEN must be a fine-grained, read-only token" };
     }
-    const scopes = parseRepositories(GITHUB_REPOSITORIES).get(service);
+    const scopes = mapped().get(service);
     if (!scopes) return { skip: `No repository is mapped to ${service}` };
     return { source: "github", token, service, scopes, windowHours: windowHours(env), simulated: false };
   }

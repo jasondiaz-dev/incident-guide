@@ -90,6 +90,14 @@ describe("mergeSuspects", () => {
     expect(list.every((c) => c.status === "suspected")).toBe(true);
   });
 
+  it("takes the scan's level, evidence and link, and drops a fix it no longer gives (#63)", () => {
+    const stored = { ...pr48, status: "confirmed" as const, decidedBy: "Sam", decidedAt: AT, confidence: "medium" as const, evidence: "x", suggestedFix: "Revert PR #48" };
+    const again = { ...pr48, confidence: "low" as const, evidence: "another version carries the failures", commitUrl: pr48.url };
+    const [entry] = mergeSuspects([stored], [again], { complete: true }).list;
+    expect(entry).toMatchObject({ status: "confirmed", decidedBy: "Sam", confidence: "low", evidence: again.evidence, commitUrl: pr48.url });
+    expect(entry).not.toHaveProperty("suggestedFix");
+  });
+
   it("adds at most 3 new changes per scan and never duplicates a url", () => {
     const found = [pr48, health, pr48, release, change("PR #45")];
     const { list, added } = mergeSuspects([], found, { complete: true });
