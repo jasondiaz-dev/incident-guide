@@ -371,11 +371,14 @@ export function changeTiming(at: string, startedAt: string): string {
   if (!Number.isFinite(landed) || !Number.isFinite(start)) return "";
   const minutes = Math.round((start - landed) / 60_000);
   if (minutes === 0) return "at the start";
-  const total = Math.abs(minutes);
-  const hours = Math.floor(total / 60);
-  const rest = total % 60;
-  const span = hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
-  return `${span} ${minutes > 0 ? "before" : "after"} the start`;
+  return `${durationText(Math.abs(minutes))} ${minutes > 0 ? "before" : "after"} the start`;
+}
+
+/** Whole minutes as people say them: "45 min", "3 h", "3 h 10 min". */
+export function durationText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
 /**

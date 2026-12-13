@@ -148,6 +148,9 @@ export type ImpactMetrics = {
 export const SUSPECT_STATUSES = ["suspected", "confirmed", "ruled_out"] as const;
 export type SuspectStatus = (typeof SUSPECT_STATUSES)[number];
 
+/** How surely a change worth a look is the cause (#63), computed in code and shown as words, never a number. */
+export type SuspectConfidence = "high" | "medium" | "low";
+
 /**
  * A recent change worth a look (#17). Identified by its url; people and the Guide name it by its
  * `ref`. A person decides whether it was a cause (see src/shared/suspects.ts).
