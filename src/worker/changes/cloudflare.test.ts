@@ -197,9 +197,108 @@ describe("Cloudflare audit candidates", () => {
       audit("account", { resource: { type: "ruleset", scope: "account" } }),
     ], context);
     expect(kept).toMatchObject([
-      { repo: worker, kind: "config", ref: "config self-se", url: `${links.auditLog}#self-settings` },
+      { repo: worker, kind: "config", ref: "config ettings", url: `${links.auditLog}#self-settings` },
       { repo: "Cloudflare account", kind: "config", title: "update ruleset", url: `${links.auditLog}#account` },
     ]);
+  });
+
+  it("drops tail sessions, by path or by description, and keeps the Worker's other changes", () => {
+    const entry = (id: string, type: string, description: string, uri?: string) => audit(id, {
+      action: { type, result: "success", time: iso(3), description },
+      resource: {},
+      ...(uri ? { raw: { uri: `/accounts/a${uri}` } } : {}),
+    });
+    const kept = auditCandidates([
+      // `wrangler tail` and the dashboard's live logs: a create when they start, a delete when they stop.
+      entry("tail-start", "create", "Start Worker Tail", `${script}/tails`),
+      entry("tail-stop", "delete", "Stop Worker Tail", `${script}/tails/abc123`),
+      entry("tail-no-uri", "create", "Start Worker Tail"),
+      entry("settings", "update", "Update Worker Settings", `${script}/settings`),
+      entry("secret", "update", "Put Worker Secret", `${script}/secrets/KEY`),
+    ], context);
+    expect(kept.map(({ url }) => url.slice(url.indexOf("#") + 1))).toEqual(["settings", "secret"]);
+  });
+
+  it("drops the script-settings patch wrangler sends right after a deployment, and keeps one on its own", () => {
+    const at = (minute: number, seconds = 0) => new Date(since + minute * 60_000 + seconds * 1000).toISOString();
+    const patch = (id: string, time: string) => audit(id, {
+      action: { type: "update", result: "success", time, description: "Patch Worker Script Settings" },
+      resource: {},
+      raw: { uri: `/accounts/a${script}/script-settings` },
+    });
+    const entries = [
+      patch("with-deploy", at(3, 4)),
+      patch("at-two-minutes", at(5)),
+      patch("later", at(5, 1)),
+      patch("before", at(2, 50)),
+    ];
+    const kept = auditCandidates(entries, context, [deploy("bad-deploy", 3, bad)]);
+    expect(kept.map(({ url }) => url.slice(url.indexOf("#") + 1))).toEqual(["later", "before"]);
+    // Without a deployment of this Worker, a settings patch is a change like any other.
+    expect(auditCandidates(entries, context)).toHaveLength(4);
+  });
+
+  it("knows a script-settings patch without a uri by its description, and one with a uri by its path", () => {
+    const at = (minute: number, seconds = 0) => new Date(since + minute * 60_000 + seconds * 1000).toISOString();
+    const entry = (id: string, time: string, description: string, uri?: string) => audit(id, {
+      action: { type: "update", result: "success", time, description },
+      resource: { product: "workers", type: "script", id: worker },
+      ...(uri ? { raw: { uri: `/accounts/a${uri}` } } : {}),
+    });
+    const kept = auditCandidates([
+      entry("no-uri", at(3, 2), "Patch  Worker Script Settings "),
+      entry("no-uri-later", at(6), "Patch Worker Script Settings"),
+      // A uri decides: this one isn't the script settings, whatever its description says.
+      entry("other-path", at(3, 3), "Patch Worker Script Settings", `${script}/settings`),
+    ], context, [deploy("bad-deploy", 3, bad)]);
+    expect(kept.map(({ url }) => url.slice(url.indexOf("#") + 1))).toEqual(["no-uri-later", "other-path"]);
+  });
+
+  it("lists only the deployment when a tail starts and wrangler patches settings in the deploy's minute", async () => {
+    const at = (seconds: number) => new Date(Date.parse(iso(3)) + seconds * 1000).toISOString();
+    const { client } = fakeClient((path) => {
+      if (path === `${script}/deployments`) return envelope({ deployments: [deploy("bad-deploy", 3, bad)] });
+      if (path === `${script}/versions`) return envelope({ items: [version(bad, 42)] });
+      if (path === `${script}/versions/${bad}`) return envelope(version(bad, 42));
+      if (path === "/logs/audit") return envelope([
+        audit("01a270e5-3e4f-7b3b-9f00-bbbbbbbbbbb2", {
+          action: { type: "create", result: "success", time: at(20), description: "Start Worker Tail" },
+          resource: { product: "workers", type: "script", id: worker },
+          raw: { uri: `/accounts/a${script}/tails` },
+        }),
+        audit("01a270e5-1c2d-7a3b-8f00-aaaaaaaaaaa1", {
+          action: { type: "update", result: "success", time: at(2), description: "Patch Worker Script Settings" },
+          resource: { product: "workers", type: "script", id: worker },
+          raw: { uri: `/accounts/a${script}/script-settings` },
+        }),
+      ]);
+      throw new Error(`Unexpected GET ${path}`);
+    });
+    const result = await cloudflareChanges(client, { worker, service: "checkout" }, links).list(worker, since, Date.parse(iso(10)));
+    expect(result.candidates.map(({ ref }) => ref)).toEqual(["deploy 7f3a9c1"]);
+  });
+
+  it("names an audit entry by the end of its id, since UUIDv7 ids from the same minutes share their start", () => {
+    const entry = (id: string, uri: string) => audit(id, { resource: {}, raw: { uri: `/accounts/a${script}${uri}` } });
+    const candidates = auditCandidates([
+      entry("01a270e5-1c2d-7a3b-8f00-aaaaaaaaaaa1", "/settings"),
+      entry("01a270e5-3e4f-7b3b-9f00-bbbbbbbbbbb2", "/secrets/KEY"),
+      // Ids that end alike get longer refs, until they differ.
+      entry("01a270e6-0000-7000-8000-0a1234567890", "/schedules"),
+      entry("01a270e7-0000-7000-8000-0b1234567890", "/subdomain"),
+    ], context);
+    expect(candidates.map(({ ref }) => ref)).toEqual([
+      "config aaaaaa1", "config bbbbbb2", "config a1234567890", "config b1234567890",
+    ]);
+    // As mark_suspect names them from chat: each ref, and the Worker-qualified one, finds one change.
+    const listed = candidates.map((change): SuspectedChange => ({
+      source: "cloudflare", where: change.repo, kind: change.kind, ref: change.ref, title: change.title,
+      url: change.url, at: change.at, score: 0.5, reason: "", status: "suspected",
+    }));
+    for (const change of listed) {
+      expect(findSuspect(listed, change.ref)).toMatchObject({ ok: true, change: { url: change.url } });
+      expect(findSuspect(listed, `${worker} ${change.ref}`)).toMatchObject({ ok: true, change: { url: change.url } });
+    }
   });
 
   it.each(["forbidden", "not_found"] as const)("keeps deployments and notes, without a partial list, an audit log that is %s", async (kind) => {
