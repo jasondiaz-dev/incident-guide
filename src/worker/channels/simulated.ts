@@ -1,7 +1,7 @@
 import { ROLE_PHRASES } from "../../shared/roles";
 import { changeLanded, commitLinkText, confidenceText, escapeMarkdown, httpsUrl, leadDetails, suspectVerdict } from "../../shared/suspects";
 import type { Incident, Severity, Signal, Status, SuspectedChange, TimelineKind } from "../../shared/incident";
-import { signalMarkdown } from "../signals/findings";
+import { markdownLink, signalMarkdown } from "../signals/findings";
 import type { ChannelAdapter, ChannelServices, IncidentEvent, IncidentEventType } from "./types";
 
 /**
@@ -189,15 +189,15 @@ function landedText(change: SuspectedChange, incident: Incident, separator: stri
  */
 function confidenceMarkdown(change: SuspectedChange): string {
   const text = confidenceText(change);
-  return text ? ` · ${escapeMarkdown(text)}` : "";
+  return text ? ` · ${signalMarkdown(text)}` : "";
 }
 
 /** The commit link and suggested fix, each on its own line after the reason. */
 function extraLines(change: SuspectedChange): string {
   const { commitUrl, suggestedFix } = leadDetails(change);
   return [
-    commitUrl ? `[${escapeMarkdown(commitLinkText(commitUrl))}](${commitUrl.replaceAll(")", "%29")})` : undefined,
-    suggestedFix ? `Suggested fix: ${escapeMarkdown(suggestedFix)}` : undefined,
+    commitUrl ? markdownLink(commitLinkText(commitUrl), commitUrl) : undefined,
+    suggestedFix ? `Suggested fix: ${signalMarkdown(suggestedFix)}` : undefined,
   ].map((line) => (line ? `\n${line}` : "")).join("");
 }
 
