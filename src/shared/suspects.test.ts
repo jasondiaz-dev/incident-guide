@@ -102,6 +102,39 @@ describe("mergeSuspects", () => {
     expect(entry).not.toHaveProperty("suggestedFix");
   });
 
+  describe("a change found only under one of its aliases (#63)", () => {
+    const DEPLOY_URL = "https://dash.cloudflare.com/acct/workers/services/view/acme-checkout/production/deployments#d42";
+    const FIX = "Roll back acme-checkout to version 1b2c3d4, the one live before this deploy; then revert PR #48";
+    const stored: SuspectedChange = {
+      ...pr48, status: "confirmed", decidedBy: "Sam", decidedAt: AT, aliases: [DEPLOY_URL],
+      confidence: "high", evidence: "x", suggestedFix: FIX,
+    };
+    const deploy: SuspectedChange = change("deploy 7f3a9c1", {
+      source: "cloudflare", where: "acme-checkout", kind: "deploy", url: DEPLOY_URL, score: 0.98,
+      confidence: "high", evidence: "y", commitUrl: "https://github.com/acme/checkout/commit/9c4e7b2", suggestedFix: "Revert commit 9c4e7b2",
+    });
+
+    it("takes the scan's evidence, commit link and fix, and keeps the rest", () => {
+      const [entry] = mergeSuspects([stored], [deploy], { complete: true }).list;
+      expect(entry).toEqual({
+        ...stored, evidence: "y", commitUrl: "https://github.com/acme/checkout/commit/9c4e7b2", suggestedFix: "Revert commit 9c4e7b2",
+      });
+      expect(entry).toMatchObject({ url: pr48.url, ref: "PR #48", title: pr48.title, status: "confirmed", decidedBy: "Sam" });
+    });
+
+    it("drops a fix the scan no longer gives", () => {
+      const { suggestedFix: _fix, ...noFix } = deploy;
+      const [entry] = mergeSuspects([stored], [noFix], { complete: true }).list;
+      expect(entry).not.toHaveProperty("suggestedFix");
+      expect(entry).toMatchObject({ evidence: "y", status: "confirmed" });
+    });
+
+    it("reports no change when the four fields are the same", () => {
+      const current = [{ ...stored, evidence: "y", commitUrl: deploy.commitUrl, suggestedFix: "Revert commit 9c4e7b2" }];
+      expect(mergeSuspects(current, [deploy], { complete: true }).list).toBe(current);
+    });
+  });
+
   it("adds at most 3 new changes per scan and never duplicates a url", () => {
     const found = [pr48, health, pr48, release, change("PR #45")];
     const { list, added } = mergeSuspects([], found, { complete: true });

@@ -133,11 +133,12 @@ export function mergeSuspects(
       adopted.add(folded);
       next = refreshed({ ...entry, source: folded.source, url: folded.url, aliases: [...(entry.aliases ?? []), entry.url] }, folded);
     } else if (folded || (entry.aliases ?? []).some((alias) => byUrl.has(alias))) {
-      // Found under another url, so not outdated; the entry stays as it is.
-      if (entry.outdated) {
-        const { outdated: _outdated, ...rest } = entry;
-        next = rest;
-      }
+      // Found under another url, so not outdated; the entry stays as it is, except that an alias
+      // found directly gives it that scan's confidence, evidence, commit link and fix (#63).
+      const viaAlias = folded ? undefined : (entry.aliases ?? []).map((alias) => byUrl.get(alias)).find(Boolean);
+      const { outdated: _outdated, ...rest } = entry;
+      const base = entry.outdated ? rest : entry;
+      next = viaAlias ? withLeadFields(base, viaAlias) : base;
     } else if (complete && entry.status === "suspected" && !entry.outdated && !entry.decidedAt) {
       next = { ...entry, outdated: true as const };
     }
@@ -160,12 +161,8 @@ function refreshed(entry: SuspectedChange, again: SuspectedChange): SuspectedCha
     outdated: _outdated,
     simulated: _simulated,
     aliases: _aliases,
-    confidence: _confidence,
-    evidence: _evidence,
-    commitUrl: _commitUrl,
-    suggestedFix: _suggestedFix,
     ...rest
-  } = entry;
+  } = withoutLeadFields(entry);
   const aliases = [...new Set([...(entry.aliases ?? []), ...(again.aliases ?? [])])].filter((url) => url !== entry.url);
   const next: SuspectedChange = {
     ...rest,
@@ -176,13 +173,31 @@ function refreshed(entry: SuspectedChange, again: SuspectedChange): SuspectedCha
     at: again.at,
     score: again.score,
     reason: entry.reason || again.reason,
-    ...(again.confidence ? { confidence: again.confidence } : {}),
-    ...(again.evidence ? { evidence: again.evidence } : {}),
-    ...(again.commitUrl ? { commitUrl: again.commitUrl } : {}),
-    ...(again.suggestedFix ? { suggestedFix: again.suggestedFix } : {}),
+    ...leadFields(again),
     ...(again.simulated ? { simulated: true as const } : {}),
     ...(aliases.length ? { aliases } : {}),
   };
+  return sameFields(entry, next) ? entry : next;
+}
+
+/** The #63 fields a change gives: its confidence level, evidence, commit link and suggested fix. */
+function leadFields(change: SuspectedChange): Partial<SuspectedChange> {
+  return {
+    ...(change.confidence ? { confidence: change.confidence } : {}),
+    ...(change.evidence ? { evidence: change.evidence } : {}),
+    ...(change.commitUrl ? { commitUrl: change.commitUrl } : {}),
+    ...(change.suggestedFix ? { suggestedFix: change.suggestedFix } : {}),
+  };
+}
+
+function withoutLeadFields(entry: SuspectedChange): SuspectedChange {
+  const { confidence: _c, evidence: _e, commitUrl: _u, suggestedFix: _f, ...rest } = entry;
+  return rest;
+}
+
+/** The entry with the #63 fields of a scan's change, dropping any it no longer gives; the same object when nothing differs. */
+function withLeadFields(entry: SuspectedChange, again: SuspectedChange): SuspectedChange {
+  const next: SuspectedChange = { ...withoutLeadFields(entry), ...leadFields(again) };
   return sameFields(entry, next) ? entry : next;
 }
 
