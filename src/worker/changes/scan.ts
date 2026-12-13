@@ -20,7 +20,10 @@ import { cutShort, githubSource, MAX_CALLS, SCAN_DEADLINE_MS } from "./github";
 import { AFTER_GRACE_MIN, cloudflareScopes, linkWorkerDeploys, metricsFor, MIN_SCORE, PRE_LIMIT, PRE_MIN, rankChanges, scanAnchor, TOP } from "./score";
 import { GitHubError, type ChangeCandidate, type ChangeFiles, type ChangeList, type ChangeSource } from "./types";
 
-/** Cloudflare requests one scan may make: deployments, versions, 2 version details and 2 audit-log pages. */
+/**
+ * Cloudflare requests one scan may make: deployments, versions, the last deployment before the
+ * window (#63), up to 2 audit-log pages, and up to 2 version details in what that leaves.
+ */
 export const CLOUDFLARE_MAX_CALLS = 6;
 
 export type ScanResult = {
