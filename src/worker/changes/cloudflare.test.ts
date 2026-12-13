@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SuspectedChange } from "../../shared/incident";
 import { findSuspect } from "../../shared/suspects";
+import { simulatedCloudflare } from "../signals/simulated";
 import { CloudflareError } from "../signals/types";
 import type {
   ApiEnvelope,
@@ -95,9 +96,12 @@ describe("Cloudflare deployment candidates", () => {
       files: null,
     }] });
     expect(await source.files(worker, result.candidates[0]!)).toBeNull();
-    expect(requests).toHaveLength(4);
+    expect(requests).toHaveLength(5);
     expect(requests).toContainEqual({
       path: `${script}/deployments`, query: { since: iso(0), until: iso(10), per_page: 100 },
+    });
+    expect(requests).toContainEqual({
+      path: `${script}/deployments`, query: { until: new Date(since - 1).toISOString(), per_page: 100 },
     });
     // Cloudflare leaves out "view" entries, so reads don't fill the pages.
     expect(requests).toContainEqual({
@@ -159,6 +163,21 @@ describe("Cloudflare deployment candidates", () => {
     expect(isRollback(prior, gradual, versions)).toBe(false);
     expect(isRollback(gradual, rollback, versions)).toBe(true);
     expect(isRollback(gradual, rollback, [])).toBe(false);
+  });
+
+  it("names the version live before a deployment, for a rollback (#63)", () => {
+    const tagged = { ...version(good, 41), annotations: { "workers/tag": "5322486" } };
+    const [first, second, back] = deploymentCandidates([deploy("stable", 1, good), deploy("bad-deploy", 2, bad), deploy("rollback", 3, good)], [tagged, version(bad, 42)], context);
+    expect(first).not.toHaveProperty("rollbackTo");
+    expect(second?.rollbackTo).toEqual({ worker, versionId: good, sha: "5322486" });
+    expect(back).toMatchObject({ ref: "rollback 41a0000" }); // Review Focus 5
+    expect(back).not.toHaveProperty("rollbackTo");
+    expect(deploymentCandidates([deploy("stable", 1, good), deploy("again", 2, good)], [version(good, 41)], context)[1]).not.toHaveProperty("rollbackTo");
+    const gradual = deploy("gradual", 2, bad, 10);
+    gradual.versions.unshift({ version_id: good, percentage: 90 });
+    const [, split, after] = deploymentCandidates([deploy("stable", 1, good), gradual, deploy("third", 3, third)], [version(good, 41), version(bad, 42), version(third, 43)], context);
+    expect(split?.rollbackTo).toEqual({ worker, versionId: good });
+    expect(after).not.toHaveProperty("rollbackTo");
   });
 
   it("uses a short ID for missing version details and removes emails from every candidate field", () => {
@@ -436,12 +455,93 @@ describe("Cloudflare rollbacks at the window's edge", () => {
     expect(result.candidates.map(({ title }) => title)).toEqual(["Rolled back acme-checkout to version 41"]);
   });
 
-  it("spends no call on the deployment before the window when no newer version existed", async () => {
-    const { client, requests } = windowedClient([deploy("stable", -30, good), deploy("bad-deploy", 3, bad)], [version(bad, 42), version(good, 41)]);
+  it("reads the deployment before the window so the first deployment can be rolled back (#63)", async () => {
+    const tagged = { ...version(good, 41), annotations: { "workers/tag": "5322486" } };
+    const { client, requests } = windowedClient([deploy("stable", -30, good), deploy("bad-deploy", 3, bad)], [version(bad, 42), tagged]);
     const result = await cloudflareChanges(client, { worker, service: "checkout" }, links)
       .list(worker, since, Date.parse(iso(10)));
     expect(result.candidates.map(({ title }) => title)).toEqual(["Deployed version 42 of acme-checkout"]);
-    expect(requests.filter(({ path }) => path === `${script}/deployments`)).toHaveLength(1);
+    expect(result.candidates[0]?.rollbackTo).toEqual({ worker, versionId: good, sha: "5322486" });
+    expect(result.partial).toBe(false);
+    // The window's page, and one more ending at its start.
+    expect(requests.filter(({ path }) => path === `${script}/deployments`).map(({ query }) => query)).toEqual([
+      { since: iso(0), until: iso(10), per_page: 100 },
+      { until: new Date(since - 1).toISOString(), per_page: 100 },
+    ]);
+  });
+
+  it.each([
+    ["a 500", () => { throw new CloudflareError("http", "Cloudflare returned HTTP 500.", { status: 500 }); }],
+    ["a refusal", () => { throw new CloudflareError("forbidden", "Cloudflare refused the request.", { status: 403 }); }],
+    ["a timeout", () => { throw new CloudflareError("timeout", "Cloudflare didn't answer in time."); }],
+    ["an empty page", () => envelope({ deployments: [] })],
+  ])("a failed read before the window leaves no rollback and doesn't cut the scan short (#63): %s", async (_name, before) => {
+    const { client, requests } = fakeClient((path, query) => {
+      if (path === `${script}/deployments`) return query.since ? envelope({ deployments: [deploy("bad-deploy", 3, bad)] }) : before();
+      if (path === `${script}/versions`) return envelope({ items: [version(bad, 42), version(good, 41)] });
+      if (path === `${script}/versions/${bad}`) return envelope(version(bad, 42));
+      if (path === "/logs/audit") return envelope([]);
+      throw new Error(`Unexpected GET ${path}`);
+    });
+    const result = await cloudflareChanges(client, { worker, service: "checkout" }, links)
+      .list(worker, since, Date.parse(iso(10)));
+    // Not partial, and no note.
+    expect(result).toEqual({ partial: false, candidates: [expect.objectContaining({ ref: "deploy 7f3a9c1" })] });
+    expect(result.candidates[0]).not.toHaveProperty("rollbackTo");
+    expect(requests.filter(({ path }) => path === `${script}/deployments`)).toHaveLength(2);
+  });
+
+  it("still cuts the list short when a possible rollback's earlier deployment can't be read (#19)", async () => {
+    // Version 41 goes live while 42 exists, so it may be a rollback: as before #63, a read that ran
+    // out of time leaves it unsure.
+    const { client } = fakeClient((path, query) => {
+      if (path === `${script}/deployments`) {
+        if (query.since) return envelope({ deployments: [deploy("maybe-rollback", 5, good)] });
+        throw new CloudflareError("timeout", "Cloudflare didn't answer in time.");
+      }
+      if (path === `${script}/versions`) return envelope({ items: [version(bad, 42), version(good, 41)] });
+      if (path.startsWith(`${script}/versions/`)) throw new CloudflareError("not_found", "No such version.");
+      if (path === "/logs/audit") return envelope([]);
+      throw new Error(`Unexpected GET ${path}`);
+    });
+    const result = await cloudflareChanges(client, { worker, service: "checkout" }, links)
+      .list(worker, since, Date.parse(iso(10)));
+    expect(result.partial).toBe(true);
+  });
+
+  it("gives the recorded stand-in's bad deployment the version deployed before the window (#63)", async () => {
+    const replay = simulatedCloudflare({ faultAt: iso(0), now: Date.parse(iso(30)) });
+    const result = await cloudflareChanges(replay, { worker, service: "checkout" }, links)
+      .list(worker, Date.parse(iso(-24 * 60)), Date.parse(iso(15)));
+    const deployed = result.candidates.filter(({ kind }) => kind === "deploy");
+    expect(deployed.map(({ ref }) => ref)).toEqual(["deploy 7f3a9c1"]);
+    // Version 41's deployment, 26 hours before the fault, is outside the window.
+    expect(deployed[0]?.rollbackTo).toEqual({ worker, versionId: good });
+    expect(result.partial).toBe(false);
+  });
+
+  it("spends both version-detail calls when the audit log takes one page, and one when it takes two (#63)", async () => {
+    // Version 43 is made after the bad deployment, so that one can't be a rollback.
+    const later = { ...version(third, 43), metadata: { created_on: iso(7), source: "workersci" } };
+    const run = async (auditPages: 1 | 2) => {
+      const { client, requests } = fakeClient((path, query) => {
+        if (path === `${script}/deployments`) {
+          return envelope({ deployments: query.since ? [deploy("bad-deploy", 2, bad), deploy("fix", 8, third)] : [deploy("stable", -30, good)] });
+        }
+        if (path === `${script}/versions`) return envelope({ items: [later, version(bad, 42), version(good, 41)] });
+        if (path === `${script}/versions/${bad}`) return envelope({ ...version(bad, 42), annotations: { "workers/tag": "9c4e7b2" } });
+        if (path === `${script}/versions/${third}`) return envelope({ ...version(third, 43), annotations: { "workers/tag": "5d6e7f8" } });
+        if (path === "/logs/audit") return envelope([audit(`entry-${query.cursor ?? "first"}`)], auditPages === 2 && !query.cursor ? { cursor: "next" } : undefined);
+        throw new Error(`Unexpected GET ${path}`);
+      });
+      const result = await cloudflareChanges(client, { worker, service: "checkout" }, links)
+        .list(worker, since, Date.parse(iso(10)));
+      return { shas: result.candidates.filter(({ kind }) => kind === "deploy").map(({ sha }) => sha), calls: requests.length };
+    };
+    // Six calls in all: the deployments, the versions, the one before the window, then the audit
+    // log's pages and the version details share the rest.
+    expect(await run(1)).toEqual({ shas: ["9c4e7b2", "5d6e7f8"], calls: 6 });
+    expect(await run(2)).toEqual({ shas: [undefined, "5d6e7f8"], calls: 6 });
   });
 
   it("spends version-detail calls on deployments, not on rollbacks", async () => {

@@ -181,7 +181,8 @@ export function groupCandidates(raw: RawChanges, repo: string): ChangeCandidate[
  * GitHub's changes with the Worker's Cloudflare deployments folded in (#19). A Cloudflare
  * deployment whose SHA (from its tag or message) names a GitHub PR or commit is that change's
  * deploy: the GitHub change becomes a "deploy" at the earlier of the two deploy times and carries
- * the Worker version, so the version factor applies to it. Its url stays the key, so people's
+ * the Worker version (and the version live before it, rollbackTo, #63), both from its earliest
+ * deployment, so the version factor applies to it. Its url stays the key, so people's
  * decisions on it carry over, and the deployment's url becomes one of its aliases, so a decision
  * made while GitHub couldn't be read (the deployment listed on its own) carries over too. Any
  * other Cloudflare change stands on its own, and so does a
@@ -214,6 +215,8 @@ export function linkWorkerDeploys(github: readonly ChangeCandidate[], cloudflare
       target.workerVersion = deploy.workerVersion;
       if (deploy.versionNumber !== undefined) target.versionNumber = deploy.versionNumber;
       else delete target.versionNumber;
+      if (deploy.rollbackTo) target.rollbackTo = { ...deploy.rollbackTo };
+      else delete target.rollbackTo;
     }
   }
   return [...linked, ...rest];

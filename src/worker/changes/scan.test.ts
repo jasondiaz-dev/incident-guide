@@ -324,18 +324,24 @@ function cloudflareSource(list: ChangeSource["list"]): ChangeSource {
   return { kind: "cloudflare", label: "Cloudflare (simulated)", list, files: async () => null };
 }
 
-/** The stand-in's changes between `since` and `until`, as a source. */
+/**
+ * The stand-in's changes between `since` and `until`, as a source. As cloudflare.ts reads the last
+ * deployment before the window (#63), the window's first deployment can be rolled back to the
+ * version that one put live (version 41, at −26 h).
+ */
 function simulatedWorker(faultMs: number) {
-  const list = vi.fn<ChangeSource["list"]>(async (worker, since, until) => ({
-    candidates:
-      worker === WORKER
-        ? workerChanges(faultMs).filter((change) => {
-            const ms = Date.parse(change.deployedAt ?? change.at);
-            return ms >= since && ms <= until;
-          })
-        : [],
-    partial: false,
-  }));
+  const list = vi.fn<ChangeSource["list"]>(async (worker, since, until) => {
+    if (worker !== WORKER) return { candidates: [], partial: false };
+    const changes = workerChanges(faultMs);
+    const at = (change: ChangeCandidate) => Date.parse(change.deployedAt ?? change.at);
+    const deploys = changes.filter((change) => change.kind === "deploy").sort((a, b) => at(a) - at(b));
+    const before = deploys.filter((change) => at(change) < since).at(-1);
+    const first = deploys.find((change) => at(change) >= since && at(change) <= until);
+    if (first && before?.workerVersion && before.workerVersion !== first.workerVersion) {
+      first.rollbackTo = { worker, versionId: before.workerVersion, ...(before.sha ? { sha: before.sha } : {}) };
+    }
+    return { candidates: changes.filter((change) => at(change) >= since && at(change) <= until), partial: false };
+  });
   return { list, source: cloudflareSource(list) };
 }
 
@@ -421,6 +427,8 @@ describe("findChanges with Cloudflare", () => {
     expect(result.found[0]!.url).toBe("https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/changes/fixture.ts#pr-48");
     // PR #48 carries the Worker version, and there is no separate "deploy 7f3a9c1".
     expect(seen[0]![0]).toMatchObject({ ref: "PR #48", workerVersion: V42, versionNumber: 42 });
+    // And the version live before that deployment, read from before the window (#63).
+    expect(seen[0]![0]!.rollbackTo).toEqual({ worker: WORKER, versionId: V41 });
     expect(calls).toEqual([["PR #48", "commit 3f9a2c1"]]);
     // The window is the 24 h before the onset (not the reported start), up to the grace after it.
     expect(list.mock.calls).toEqual([[WORKER, T - 24 * 3_600_000, T + 15 * 60_000]]);
