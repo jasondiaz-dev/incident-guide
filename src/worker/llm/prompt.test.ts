@@ -31,6 +31,19 @@ describe("incidentPromptContext", () => {
     return record.changesWorthALook.map((shown) => shown.ref);
   };
 
+  it("gives each lead's level, evidence, link and fix, never the score (#63)", () => {
+    const url = "https://github.com/acme/checkout/pull/48";
+    const lead = change("acme/checkout", "PR #48", url, { score: 0.98, confidence: "high", evidence: "e", commitUrl: url, suggestedFix: "Revert PR #48" });
+    const now = new Date("2026-12-05T10:05:00Z");
+    const context = incidentPromptContext({ ...incident, suspectedChanges: [lead] }, now, "UTC");
+    const [entry] = (JSON.parse(context.slice(context.indexOf("{"))) as { changesWorthALook: Record<string, unknown>[] }).changesWorthALook;
+    expect(entry).toMatchObject({ confidence: "high", evidence: "e", commitUrl: url, suggestedFix: "Revert PR #48" });
+    expect(entry).not.toHaveProperty("score");
+    const rules = chatInstructions(incident, now, "UTC");
+    expect(rules).toContain("never as a number or a percentage");
+    expect(rules).toContain("High is still a lead to check, never the cause.");
+  });
+
   it("names the repository only for refs two changes share", () => {
     const checkout48 = change("acme/checkout", "PR #48", "https://github.com/acme/checkout/pull/48", { score: 0.9 });
     const platform48 = change("acme/platform", "PR #48", "https://github.com/acme/platform/pull/48", { score: 0.8 });
