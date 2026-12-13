@@ -148,6 +148,9 @@ export type ImpactMetrics = {
 export const SUSPECT_STATUSES = ["suspected", "confirmed", "ruled_out"] as const;
 export type SuspectStatus = (typeof SUSPECT_STATUSES)[number];
 
+/** How surely a change worth a look is the cause (#63), computed in code and shown as words, never a number. */
+export type SuspectConfidence = "high" | "medium" | "low";
+
 /**
  * A recent change worth a look (#17). Identified by its url; people and the Guide name it by its
  * `ref`. A person decides whether it was a cause (see src/shared/suspects.ts).
@@ -182,6 +185,14 @@ export type SuspectedChange = {
    * decision or a lookup by either url names it (src/shared/suspects.ts).
    */
   aliases?: string[];
+  /** How surely it is the cause (#63); unset on records from before #63. Only a person's decision settles it. */
+  confidence?: SuspectConfidence;
+  /** One line of what the level rests on, computed in code. */
+  evidence?: string;
+  /** The change's GitHub link: its own, or the commit link of a Cloudflare deploy when its repository is certain. */
+  commitUrl?: string;
+  /** What to do about it, computed in code: "Revert PR #48", or a rollback to the version live before it. */
+  suggestedFix?: string;
 };
 
 /** The last look for recent changes, for the record panel's status line. */

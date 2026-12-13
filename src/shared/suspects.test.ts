@@ -3,13 +3,17 @@ import { blankIncident, type Incident, type SuspectedChange } from "./incident";
 import {
   changeLanded,
   changeTiming,
+  commitLinkText,
+  confidenceText,
   decidedAfter,
   decideSuspect,
   escapeMarkdown,
   findSuspect,
+  leadDetails,
   MAX_SUSPECTS,
   mergeSuspects,
   orderForDisplay,
+  suspectBadge,
 } from "./suspects";
 
 const AT = "2026-12-05T10:05:00.000Z";
@@ -88,6 +92,47 @@ describe("mergeSuspects", () => {
     expect(list.map((c) => c.ref)).toEqual(["PR #48", "commit 3f9a2c1"]);
     expect(added).toEqual(list);
     expect(list.every((c) => c.status === "suspected")).toBe(true);
+  });
+
+  it("takes the scan's level, evidence and link, and drops a fix it no longer gives (#63)", () => {
+    const stored = { ...pr48, status: "confirmed" as const, decidedBy: "Sam", decidedAt: AT, confidence: "medium" as const, evidence: "x", suggestedFix: "Revert PR #48" };
+    const again = { ...pr48, confidence: "low" as const, evidence: "another version carries the failures", commitUrl: pr48.url };
+    const [entry] = mergeSuspects([stored], [again], { complete: true }).list;
+    expect(entry).toMatchObject({ status: "confirmed", decidedBy: "Sam", confidence: "low", evidence: again.evidence, commitUrl: pr48.url });
+    expect(entry).not.toHaveProperty("suggestedFix");
+  });
+
+  describe("a change found only under one of its aliases (#63)", () => {
+    const DEPLOY_URL = "https://dash.cloudflare.com/acct/workers/services/view/acme-checkout/production/deployments#d42";
+    const FIX = "Roll back acme-checkout to version 1b2c3d4, the one live before this deploy; then revert PR #48";
+    const stored: SuspectedChange = {
+      ...pr48, status: "confirmed", decidedBy: "Sam", decidedAt: AT, aliases: [DEPLOY_URL],
+      confidence: "high", evidence: "x", suggestedFix: FIX,
+    };
+    const deploy: SuspectedChange = change("deploy 7f3a9c1", {
+      source: "cloudflare", where: "acme-checkout", kind: "deploy", url: DEPLOY_URL, score: 0.98,
+      confidence: "high", evidence: "y", commitUrl: "https://github.com/acme/checkout/commit/9c4e7b2", suggestedFix: "Revert commit 9c4e7b2",
+    });
+
+    it("takes the scan's evidence, commit link and fix, and keeps the rest", () => {
+      const [entry] = mergeSuspects([stored], [deploy], { complete: true }).list;
+      expect(entry).toEqual({
+        ...stored, evidence: "y", commitUrl: "https://github.com/acme/checkout/commit/9c4e7b2", suggestedFix: "Revert commit 9c4e7b2",
+      });
+      expect(entry).toMatchObject({ url: pr48.url, ref: "PR #48", title: pr48.title, status: "confirmed", decidedBy: "Sam" });
+    });
+
+    it("drops a fix the scan no longer gives", () => {
+      const { suggestedFix: _fix, ...noFix } = deploy;
+      const [entry] = mergeSuspects([stored], [noFix], { complete: true }).list;
+      expect(entry).not.toHaveProperty("suggestedFix");
+      expect(entry).toMatchObject({ evidence: "y", status: "confirmed" });
+    });
+
+    it("reports no change when the four fields are the same", () => {
+      const current = [{ ...stored, evidence: "y", commitUrl: deploy.commitUrl, suggestedFix: "Revert commit 9c4e7b2" }];
+      expect(mergeSuspects(current, [deploy], { complete: true }).list).toBe(current);
+    });
   });
 
   it("adds at most 3 new changes per scan and never duplicates a url", () => {
@@ -320,5 +365,27 @@ describe("orderForDisplay", () => {
 describe("escapeMarkdown", () => {
   it("escapes the characters that would break a link or format text", () => {
     expect(escapeMarkdown("Fix [x](y) *now* `a_b` <c> | \\")).toBe("Fix \\[x\\]\\(y\\) \\*now\\* \\`a\\_b\\` \\<c\\> \\| \\\\");
+  });
+});
+
+describe("what a lead shows (#63)", () => {
+  const high = change("deploy 7f3a9c1", { source: "cloudflare", kind: "deploy", url: "https://dash.cloudflare.com/0123/deployments#d42", confidence: "high", evidence: "deployed in the onset minute", commitUrl: "https://github.com/acme/checkout/commit/9c4e7b2", suggestedFix: "Revert commit 9c4e7b2" });
+  const { commitUrl, suggestedFix } = high;
+  const low = { ...high, confidence: "low" as const };
+  it("gives an undecided lead its level, evidence, link and fix", () => {
+    expect([suspectBadge(high), confidenceText(high)]).toEqual(["High confidence", "High confidence: deployed in the onset minute"]);
+    expect(leadDetails(high)).toEqual({ confidence: "high", evidence: "deployed in the onset minute", commitUrl, suggestedFix });
+    expect([commitUrl!, pr48.url].map(commitLinkText)).toEqual(["GitHub commit 9c4e7b2", "GitHub PR #48"]);
+  });
+  it("shows a fix on High, Medium and confirmed leads only; a decision replaces the level", () => { // Review Focus 2
+    expect(leadDetails(low)).toEqual({ confidence: "low", evidence: high.evidence, commitUrl });
+    for (const lead of [high, low]) expect(leadDetails({ ...lead, status: "confirmed" })).toEqual({ commitUrl, suggestedFix });
+    expect([suspectBadge({ ...high, status: "confirmed" }), suspectBadge({ ...high, outdated: true })]).toEqual(["Confirmed cause", "Earlier check"]);
+    expect(leadDetails({ ...high, status: "ruled_out" })).toEqual({ commitUrl });
+    expect(leadDetails({ ...high, outdated: true })).toEqual({ commitUrl });
+  });
+  it("keeps Worth a look on a lead from before the levels, and doesn't repeat the title's link", () => {
+    expect(suspectBadge(pr48)).toBe("Worth a look");
+    expect(leadDetails({ ...pr48, commitUrl: pr48.url })).toEqual({});
   });
 });

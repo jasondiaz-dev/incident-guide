@@ -14,13 +14,17 @@ import { dashboardLinks } from "../signals/links";
 import { simulatedCloudflare, simulatedFaultAt } from "../signals/simulated";
 import { CloudflareError } from "../signals/types";
 import { cloudflareChanges } from "./cloudflare";
+import { commitUrlOf, confidenceOf, suggestedFixOf } from "./confidence";
 import type { ScanPlan } from "./config";
 import { simulatedGitHub } from "./fixture";
 import { cutShort, githubSource, MAX_CALLS, SCAN_DEADLINE_MS } from "./github";
-import { AFTER_GRACE_MIN, cloudflareScopes, linkWorkerDeploys, metricsFor, MIN_SCORE, PRE_LIMIT, PRE_MIN, rankChanges, scanAnchor, TOP } from "./score";
+import { AFTER_GRACE_MIN, anchorName, cloudflareScopes, linkWorkerDeploys, metricsFor, MIN_SCORE, PRE_LIMIT, PRE_MIN, rankChanges, scanAnchor, scopeOf, TOP } from "./score";
 import { GitHubError, type ChangeCandidate, type ChangeFiles, type ChangeList, type ChangeSource } from "./types";
 
-/** Cloudflare requests one scan may make: deployments, versions, 2 version details and 2 audit-log pages. */
+/**
+ * Cloudflare requests one scan may make: deployments, versions, the last deployment before the
+ * window (#63), up to 2 audit-log pages, and up to 2 version details in what that leaves.
+ */
 export const CLOUDFLARE_MAX_CALLS = 6;
 
 export type ScanResult = {
@@ -169,7 +173,12 @@ export async function findChanges(
   const reasons = fresh.length > 0 ? await writeReasons(env, incident, fresh) : [];
   const reasonOf = new Map(fresh.map((change, index) => [change.url, reasons[index] ?? ""]));
 
+  const anchorKind = anchorName(incident);
   const found = top.map(({ change, score }): SuspectedChange => {
+    const scope = scopeOf(context.scopes, change.repo);
+    const { confidence, evidence } = confidenceOf(change, { anchorMs: anchor, anchor: anchorKind, scope, versions });
+    const commitUrl = commitUrlOf(change, plan.linkRepos ?? []);
+    const suggestedFix = suggestedFixOf(change, { scope, commitUrl });
     const source = change.origin ?? "github";
     const simulated = change.simulated || (source === "cloudflare" ? cloudflareSimulated : githubSimulated);
     return {
@@ -186,6 +195,10 @@ export async function findChanges(
       status: "suspected",
       ...(simulated ? { simulated: true as const } : {}),
       ...(change.aliases?.length ? { aliases: [...change.aliases] } : {}),
+      confidence,
+      evidence,
+      ...(commitUrl ? { commitUrl } : {}),
+      ...(suggestedFix ? { suggestedFix } : {}),
     };
   });
 

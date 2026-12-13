@@ -226,13 +226,17 @@ export function signalMarkdown(text: string): string {
   return unlinkable(escapeMarkdown(text.replace(/\s+/g, " ")).replace(/[&~]/g, "\\$&"));
 }
 
+/** A Markdown link to an https url, its label escaped and both parentheses of the url encoded. */
+export function markdownLink(label: string, url: string): string {
+  const destination = new URL(url).href.replace(/[()]/g, (char) => char === "(" ? "%28" : "%29");
+  return `[${escapeMarkdown(label)}](${destination})`;
+}
+
 /** Only HTTPS destinations can become links in the feed. */
 export function signalNotice(signal: Signal): string {
   const links = [{ label: "Metrics", url: signal.dashboardUrl }, ...(signal.links ?? [])].flatMap(({ label, url }) => {
     if (!httpsUrl(url)) return [];
-    const destination = new URL(url).href.replace(/[()]/g, (char) => char === "(" ? "%28" : "%29");
-    const suffix = signal.simulated ? " (simulated)" : "";
-    return [`[${escapeMarkdown(label + suffix)}](${destination})`];
+    return [markdownLink(label + (signal.simulated ? " (simulated)" : ""), url)];
   });
   const summary = signalMarkdown(signal.summary);
   return links.length ? `${summary}\n\n${links.join(" · ")}` : summary;

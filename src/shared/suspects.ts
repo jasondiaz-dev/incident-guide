@@ -4,7 +4,7 @@
  * that a change was the cause. Shared by the Worker, which changes the record, and the web app,
  * which lists them. See "Recent changes" in docs/DESIGN.md.
  */
-import type { Incident, SuspectedChange, SuspectStatus } from "./incident";
+import type { Incident, SuspectConfidence, SuspectedChange, SuspectStatus } from "./incident";
 import { displayName } from "./roles";
 
 /** Entries the record keeps; past this, changes a later scan no longer found are dropped. */
@@ -34,6 +34,55 @@ export const STATUS_LABELS: Record<SuspectStatus, string> = {
   confirmed: "Confirmed cause",
   ruled_out: "Ruled out",
 };
+
+export const CONFIDENCE_LABELS: Record<SuspectConfidence, string> = {
+  high: "High confidence",
+  medium: "Medium confidence",
+  low: "Low confidence",
+};
+
+export type LeadDetails = { confidence?: SuspectConfidence; evidence?: string; commitUrl?: string; suggestedFix?: string };
+
+/**
+ * What a lead shows beyond its title (#63). The level and evidence belong to a current lead (still
+ * suspected, not outdated); a person's decision replaces them. A fix shows on a confirmed lead
+ * whatever its level, on a current one only at High or Medium, and never on a ruled-out or
+ * outdated one. The commit link is left out when it is the title's own link, and only https shows.
+ */
+export function leadDetails(change: SuspectedChange): LeadDetails {
+  const current = change.status === "suspected" && !change.outdated;
+  const details: LeadDetails = {};
+  if (current && change.confidence) details.confidence = change.confidence;
+  if (current && change.confidence && change.evidence) details.evidence = change.evidence;
+  const link = change.commitUrl && change.commitUrl !== change.url ? httpsUrl(change.commitUrl) : undefined;
+  if (link) details.commitUrl = link;
+  const fixShown = change.status === "confirmed" || (current && (change.confidence === "high" || change.confidence === "medium"));
+  if (fixShown && change.suggestedFix) details.suggestedFix = change.suggestedFix;
+  return details;
+}
+
+/** The badge's words: "Earlier check", the level for a current lead that has one, else the status. */
+export function suspectBadge(change: SuspectedChange): string {
+  if (change.status === "suspected" && change.outdated) return "Earlier check";
+  const { confidence } = leadDetails(change);
+  return confidence ? CONFIDENCE_LABELS[confidence] : STATUS_LABELS[change.status];
+}
+
+/** "High confidence: <evidence>", the bare label, or "" for a lead with no level to show. */
+export function confidenceText(change: SuspectedChange): string {
+  const { confidence, evidence } = leadDetails(change);
+  if (!confidence) return "";
+  return evidence ? `${CONFIDENCE_LABELS[confidence]}: ${evidence}` : CONFIDENCE_LABELS[confidence];
+}
+
+/** What a commit link is called: "GitHub PR #48", "GitHub commit 9c4e7b2" or "GitHub link". */
+export function commitLinkText(url: string): string {
+  const pr = /\/pull\/(\d+)(?:[/?#]|$)/.exec(url);
+  if (pr) return `GitHub PR #${pr[1]}`;
+  const commit = /\/commit\/([0-9a-f]{7,40})(?:[/?#]|$)/i.exec(url);
+  if (commit) return `GitHub commit ${commit[1]!.slice(0, 7).toLowerCase()}`;
+  return "GitHub link";
+}
 
 /** A change's url and the other urls it goes by (aliases). */
 export function suspectUrls(change: Pick<SuspectedChange, "url" | "aliases">): string[] {
@@ -84,11 +133,12 @@ export function mergeSuspects(
       adopted.add(folded);
       next = refreshed({ ...entry, source: folded.source, url: folded.url, aliases: [...(entry.aliases ?? []), entry.url] }, folded);
     } else if (folded || (entry.aliases ?? []).some((alias) => byUrl.has(alias))) {
-      // Found under another url, so not outdated; the entry stays as it is.
-      if (entry.outdated) {
-        const { outdated: _outdated, ...rest } = entry;
-        next = rest;
-      }
+      // Found under another url, so not outdated; the entry stays as it is, except that an alias
+      // found directly gives it that scan's confidence, evidence, commit link and fix (#63).
+      const viaAlias = folded ? undefined : (entry.aliases ?? []).map((alias) => byUrl.get(alias)).find(Boolean);
+      const { outdated: _outdated, ...rest } = entry;
+      const base = entry.outdated ? rest : entry;
+      next = viaAlias ? withLeadFields(base, viaAlias) : base;
     } else if (complete && entry.status === "suspected" && !entry.outdated && !entry.decidedAt) {
       next = { ...entry, outdated: true as const };
     }
@@ -107,7 +157,12 @@ export function mergeSuspects(
 
 /** A stored change updated from a scan that found it again; the same object when nothing differs. */
 function refreshed(entry: SuspectedChange, again: SuspectedChange): SuspectedChange {
-  const { outdated: _outdated, simulated: _simulated, aliases: _aliases, ...rest } = entry;
+  const {
+    outdated: _outdated,
+    simulated: _simulated,
+    aliases: _aliases,
+    ...rest
+  } = withoutLeadFields(entry);
   const aliases = [...new Set([...(entry.aliases ?? []), ...(again.aliases ?? [])])].filter((url) => url !== entry.url);
   const next: SuspectedChange = {
     ...rest,
@@ -118,9 +173,31 @@ function refreshed(entry: SuspectedChange, again: SuspectedChange): SuspectedCha
     at: again.at,
     score: again.score,
     reason: entry.reason || again.reason,
+    ...leadFields(again),
     ...(again.simulated ? { simulated: true as const } : {}),
     ...(aliases.length ? { aliases } : {}),
   };
+  return sameFields(entry, next) ? entry : next;
+}
+
+/** The #63 fields a change gives: its confidence level, evidence, commit link and suggested fix. */
+function leadFields(change: SuspectedChange): Partial<SuspectedChange> {
+  return {
+    ...(change.confidence ? { confidence: change.confidence } : {}),
+    ...(change.evidence ? { evidence: change.evidence } : {}),
+    ...(change.commitUrl ? { commitUrl: change.commitUrl } : {}),
+    ...(change.suggestedFix ? { suggestedFix: change.suggestedFix } : {}),
+  };
+}
+
+function withoutLeadFields(entry: SuspectedChange): SuspectedChange {
+  const { confidence: _c, evidence: _e, commitUrl: _u, suggestedFix: _f, ...rest } = entry;
+  return rest;
+}
+
+/** The entry with the #63 fields of a scan's change, dropping any it no longer gives; the same object when nothing differs. */
+function withLeadFields(entry: SuspectedChange, again: SuspectedChange): SuspectedChange {
+  const next: SuspectedChange = { ...withoutLeadFields(entry), ...leadFields(again) };
   return sameFields(entry, next) ? entry : next;
 }
 
@@ -371,11 +448,14 @@ export function changeTiming(at: string, startedAt: string): string {
   if (!Number.isFinite(landed) || !Number.isFinite(start)) return "";
   const minutes = Math.round((start - landed) / 60_000);
   if (minutes === 0) return "at the start";
-  const total = Math.abs(minutes);
-  const hours = Math.floor(total / 60);
-  const rest = total % 60;
-  const span = hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
-  return `${span} ${minutes > 0 ? "before" : "after"} the start`;
+  return `${durationText(Math.abs(minutes))} ${minutes > 0 ? "before" : "after"} the start`;
+}
+
+/** Whole minutes as people say them: "45 min", "3 h", "3 h 10 min". */
+export function durationText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours === 0 ? `${rest} min` : rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
 /**

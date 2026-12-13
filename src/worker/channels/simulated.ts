@@ -1,7 +1,7 @@
 import { ROLE_PHRASES } from "../../shared/roles";
-import { changeLanded, escapeMarkdown, httpsUrl, suspectVerdict } from "../../shared/suspects";
+import { changeLanded, commitLinkText, confidenceText, escapeMarkdown, httpsUrl, leadDetails, suspectVerdict } from "../../shared/suspects";
 import type { Incident, Severity, Signal, Status, SuspectedChange, TimelineKind } from "../../shared/incident";
-import { signalMarkdown } from "../signals/findings";
+import { markdownLink, signalMarkdown } from "../signals/findings";
 import type { ChannelAdapter, ChannelServices, IncidentEvent, IncidentEventType } from "./types";
 
 /**
@@ -100,7 +100,7 @@ export function simulatedSlack(services: ChannelServices): ChannelAdapter {
           case "action_item_added":
             return `Action item: ${event.item.text}${event.item.owner ? ` (${event.item.owner})` : ""}`;
           case "suspect_found":
-            return `Change worth a look: ${suspectLabel(event.change)}${landedText(event.change, incident, " · ")}${event.change.reason ? `\n${signalMarkdown(event.change.reason)}` : ""}`;
+            return `Change worth a look: ${suspectLabel(event.change)}${landedText(event.change, incident, " · ")}${confidenceMarkdown(event.change)}${event.change.reason ? `\n${signalMarkdown(event.change.reason)}` : ""}${extraLines(event.change)}`;
           case "suspect_updated":
             return `${suspectLabel(event.change, false)}: ${suspectVerdict(event.change)}.`;
           case "signal_found":
@@ -156,7 +156,7 @@ export function simulatedJira(services: ChannelServices): ChannelAdapter {
           case "action_item_added":
             return `Linked issue created: ${event.item.text}`;
           case "suspect_found":
-            return `Comment: change worth a look, ${suspectLabel(event.change)}${landedText(event.change, incident, ", ")}.${event.change.reason ? ` ${signalMarkdown(event.change.reason)}` : ""}`;
+            return `Comment: change worth a look, ${suspectLabel(event.change)}${landedText(event.change, incident, ", ")}${confidenceMarkdown(event.change)}.${event.change.reason ? ` ${signalMarkdown(event.change.reason)}` : ""}${extraLines(event.change)}`;
           case "suspect_updated":
             return `Comment: ${suspectLabel(event.change, false)}, ${suspectVerdict(event.change)}.`;
           case "signal_found":
@@ -179,6 +179,21 @@ export function simulatedJira(services: ChannelServices): ChannelAdapter {
 function landedText(change: SuspectedChange, incident: Incident, separator: string): string {
   const landed = changeLanded(change, incident.timeZone);
   return landed ? `${separator}${escapeMarkdown(landed)}` : "";
+}
+
+/** The lead's level and evidence after " · ", as text that can't make links; empty when it shows none. */
+function confidenceMarkdown(change: SuspectedChange): string {
+  const text = confidenceText(change);
+  return text ? ` · ${signalMarkdown(text)}` : "";
+}
+
+/** The commit link and suggested fix, each on its own line after the reason. */
+function extraLines(change: SuspectedChange): string {
+  const { commitUrl, suggestedFix } = leadDetails(change);
+  return [
+    commitUrl ? markdownLink(commitLinkText(commitUrl), commitUrl) : undefined,
+    suggestedFix ? `Suggested fix: ${signalMarkdown(suggestedFix)}` : undefined,
+  ].map((line) => (line ? `\n${line}` : "")).join("");
 }
 
 /**

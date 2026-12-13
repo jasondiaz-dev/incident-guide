@@ -436,4 +436,11 @@ describe("linkWorkerDeploys", () => {
     expect(isRollbackChange(rollback)).toBe(true);
     expect(isRollbackChange(untagged)).toBe(false);
   });
+
+  it("carries the rollback target from the earliest deployment (#63)", () => {
+    const pr = candidate("pr", 10, { ref: "PR #48", sha: SHA48, prNumber: 48 });
+    const early = workerDeploy(5, V42, 42, { sha: "9c4e7b2", rollbackTo: { worker: WORKER, versionId: V41 } });
+    expect(linkWorkerDeploys([pr], [workerDeploy(2, V42, 42, { sha: "9c4e7b2" }), early])[0]?.rollbackTo).toEqual({ worker: WORKER, versionId: V41 });
+    expect(linkWorkerDeploys([pr], [early, workerDeploy(6, V42, 42, { sha: "9c4e7b2" })])[0]).not.toHaveProperty("rollbackTo");
+  });
 });

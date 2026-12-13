@@ -42,6 +42,12 @@ export type ChangeCandidate = {
   /** That version's sequential number, e.g. 42. */
   versionNumber?: number;
   /**
+   * The Worker version live before this deployment, which rolling it back would put back (#63):
+   * set only when the deployment before it had that one version live at 100%, and this one isn't
+   * itself a rollback. `sha` is that version's commit when its tag or message names one.
+   */
+  rollbackTo?: { worker: string; versionId: string; sha?: string };
+  /**
    * The urls of the Cloudflare deployments folded into this GitHub change (linkWorkerDeploys), so
    * a scan that found one on its own (GitHub unread) is matched with it (mergeSuspects).
    */

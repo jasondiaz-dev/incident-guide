@@ -1,6 +1,6 @@
 import type { ActionItem, Incident, Severity, Status } from "../../shared/incident";
 import { ROLE_PHRASES } from "../../shared/roles";
-import { changeLanded, httpsUrl, suspectVerdict } from "../../shared/suspects";
+import { changeLanded, commitLinkText, confidenceText, httpsUrl, leadDetails, suspectVerdict } from "../../shared/suspects";
 import { jiraApi, type JiraCredentials } from "./jira-api";
 import { JIRA_PRIORITIES } from "./simulated";
 import type { ChannelAdapter, ChannelServices } from "./types";
@@ -82,7 +82,7 @@ export function jiraOutbound(credentials: JiraCredentials, services?: Pick<Chann
       const key = incident.links.jiraKey;
       if (!key) throw new Error("The Jira ticket has not been linked yet.");
       const path = issuePath(key);
-      const comment = (text: string, url?: string) => addComment(api, key, delivery.id, text, url);
+      const comment = (text: string, url?: string, more: ReturnType<typeof paragraph>[] = []) => addComment(api, key, delivery.id, text, url, more);
 
       switch (event.type) {
         case "opened":
@@ -115,9 +115,15 @@ export function jiraOutbound(credentials: JiraCredentials, services?: Pick<Chann
         case "suspect_found": {
           // Absolute, so it stays right when the start moves; the web app shows it relative.
           const landed = changeLanded(event.change, incident.timeZone);
+          const confidence = confidenceText(event.change);
+          const { commitUrl, suggestedFix } = leadDetails(event.change);
           await comment(
-            `Change worth a look: ${event.change.ref} ${event.change.title}${event.change.simulated ? " (simulated)" : ""}${landed ? `, ${landed}` : ""}.${event.change.reason ? ` ${event.change.reason}` : ""}`,
+            `Change worth a look: ${event.change.ref} ${event.change.title}${event.change.simulated ? " (simulated)" : ""}${landed ? `, ${landed}` : ""}${confidence ? ` · ${confidence}` : ""}.${event.change.reason ? ` ${event.change.reason}` : ""}`,
             httpsUrl(event.change.url),
+            [
+              ...(commitUrl ? [paragraph(commitLinkText(commitUrl), commitUrl)] : []),
+              ...(suggestedFix ? [paragraph(`Suggested fix: ${suggestedFix}`)] : []),
+            ],
           );
           return;
         }
@@ -208,7 +214,7 @@ async function linkExternal(api: Api, key: string, name: string, title: string, 
   });
 }
 
-async function addComment(api: Api, key: string, delivery: number, text: string, url?: string): Promise<void> {
+async function addComment(api: Api, key: string, delivery: number, text: string, url?: string, more: ReturnType<typeof paragraph>[] = []): Promise<void> {
   type Comment = { properties?: { key: string; value?: { delivery: number } }[] };
   const path = `${issuePath(key)}/comment`;
   let startAt = 0;
@@ -222,7 +228,7 @@ async function addComment(api: Api, key: string, delivery: number, text: string,
   }
   await api.request(path, {
     method: "POST",
-    json: { body: document([paragraph(text, url)]), properties: [{ key: COMMENT_PROPERTY, value: { delivery } }] },
+    json: { body: document([paragraph(text, url), ...more]), properties: [{ key: COMMENT_PROPERTY, value: { delivery } }] },
   });
 }
 

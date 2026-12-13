@@ -1,5 +1,5 @@
 import type { Incident, SuspectedChange } from "../../shared/incident";
-import { changeLanded, httpsUrl, suspectVerdict } from "../../shared/suspects";
+import { changeLanded, commitLinkText, confidenceText, httpsUrl, leadDetails, suspectVerdict } from "../../shared/suspects";
 import { unlinkable } from "../signals/findings";
 import { channelSettings, simulates } from "./config";
 import { SlackApiError, slackApi } from "./slack-api";
@@ -288,7 +288,14 @@ function slackUpdate(incident: Incident, event: IncidentEvent): string | undefin
     case "suspect_found": {
       // Absolute, so it stays right when the start moves; the web app shows it relative.
       const landed = changeLanded(event.change, incident.timeZone);
-      return `*Change worth a look:* ${suspectLink(event.change)}${event.change.simulated ? " _(simulated)_" : ""}${landed ? ` · ${escapeSlack(landed)}` : ""}${event.change.reason ? `\n${escapeSlack(unlinkable(event.change.reason))}` : ""}`;
+      const confidence = confidenceText(event.change);
+      const { commitUrl, suggestedFix } = leadDetails(event.change);
+      return [
+        `*Change worth a look:* ${suspectLink(event.change)}${event.change.simulated ? " _(simulated)_" : ""}${landed ? ` · ${escapeSlack(landed)}` : ""}${confidence ? ` · ${escapeSlack(unlinkable(confidence))}` : ""}`,
+        event.change.reason ? escapeSlack(unlinkable(event.change.reason)) : undefined,
+        commitUrl ? link(commitUrl, commitLinkText(commitUrl)) : undefined,
+        suggestedFix ? `Suggested fix: ${escapeSlack(unlinkable(suggestedFix))}` : undefined,
+      ].filter(Boolean).join("\n");
     }
     case "suspect_updated":
       return `${suspectLink(event.change)}: ${escapeSlack(suspectVerdict(event.change))}.`;

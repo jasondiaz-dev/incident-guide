@@ -68,6 +68,11 @@ export function scanAnchor(incident: Pick<Incident, "startedAt" | "metrics">): n
   return Number.isFinite(onset) ? onset : Date.parse(incident.startedAt);
 }
 
+/** Which of the two scanAnchor uses: the metric onset when it is readable, else the record's start. */
+export function anchorName(incident: Pick<Incident, "metrics">): "onset" | "start" {
+  return Number.isFinite(incident.metrics?.onset ? Date.parse(incident.metrics.onset) : Number.NaN) ? "onset" : "start";
+}
+
 /**
  * The metrics, when they describe `worker` (#19); undefined for another Worker's (the service
  * changed since), whose onset and version split say nothing about this one. Metrics that name no
@@ -181,7 +186,8 @@ export function groupCandidates(raw: RawChanges, repo: string): ChangeCandidate[
  * GitHub's changes with the Worker's Cloudflare deployments folded in (#19). A Cloudflare
  * deployment whose SHA (from its tag or message) names a GitHub PR or commit is that change's
  * deploy: the GitHub change becomes a "deploy" at the earlier of the two deploy times and carries
- * the Worker version, so the version factor applies to it. Its url stays the key, so people's
+ * the Worker version (and the version live before it, rollbackTo, #63), both from its earliest
+ * deployment, so the version factor applies to it. Its url stays the key, so people's
  * decisions on it carry over, and the deployment's url becomes one of its aliases, so a decision
  * made while GitHub couldn't be read (the deployment listed on its own) carries over too. Any
  * other Cloudflare change stands on its own, and so does a
@@ -214,6 +220,8 @@ export function linkWorkerDeploys(github: readonly ChangeCandidate[], cloudflare
       target.workerVersion = deploy.workerVersion;
       if (deploy.versionNumber !== undefined) target.versionNumber = deploy.versionNumber;
       else delete target.versionNumber;
+      if (deploy.rollbackTo) target.rollbackTo = { ...deploy.rollbackTo };
+      else delete target.rollbackTo;
     }
   }
   return [...linked, ...rest];
@@ -286,19 +294,43 @@ export type VersionShare = NonNullable<MetricsCheck["versions"]>[number];
  * other versions' rate or more; otherwise VERSION_MISMATCH_FACTOR.
  */
 export function versionFactor(change: Pick<ChangeCandidate, "workerVersion">, versions?: readonly VersionShare[]): number {
-  const id = change.workerVersion?.toLowerCase();
-  if (!id || !versions || versions.length === 0) return 1;
-  const own = versions.filter((version) => version.id.toLowerCase() === id);
-  if (own.length === 0) return 1;
+  return versionMatch(change, versions).kind === "other" ? VERSION_MISMATCH_FACTOR : 1;
+}
+
+/** How a change's Worker version relates to the failures (#63): the facts versionFactor and the confidence evidence share. */
+export type VersionMatch =
+  | { kind: "carries"; id: string; share: number }
+  | { kind: "faster"; id: string; share: number; ratio: number }
+  | { kind: "other" }
+  | { kind: "no-data" }
+  | { kind: "no-version" }
+  | { kind: "not-in-data" };
+
+/**
+ * The first that holds: no-data (no versions, an empty list, or no failure in them); no-version
+ * (the change put none live); not-in-data; carries (its share of the failures is
+ * VERSION_FAILED_SHARE or more); faster (it fails at VERSION_RATE_RATIO times the other versions'
+ * rate or more; the ratio is Infinity when they have no failing rate); other.
+ */
+export function versionMatch(change: Pick<ChangeCandidate, "workerVersion">, versions?: readonly VersionShare[]): VersionMatch {
+  if (!versions || versions.length === 0) return { kind: "no-data" };
   const total = count(versions, "failed");
-  if (total <= 0) return 1;
+  if (total <= 0) return { kind: "no-data" };
+  const id = change.workerVersion?.toLowerCase();
+  if (!id) return { kind: "no-version" };
+  const own = versions.filter((version) => version.id.toLowerCase() === id);
+  if (own.length === 0) return { kind: "not-in-data" };
   const failed = count(own, "failed");
-  if (failed / total >= VERSION_FAILED_SHARE) return 1;
+  const share = failed / total;
+  if (share >= VERSION_FAILED_SHARE) return { kind: "carries", id, share };
   const requests = count(own, "requests");
   const otherRequests = count(versions, "requests") - requests;
   const ownRate = requests > 0 ? failed / requests : 0;
   const otherRate = otherRequests > 0 ? (total - failed) / otherRequests : 0;
-  return ownRate > 0 && ownRate >= VERSION_RATE_RATIO * otherRate ? 1 : VERSION_MISMATCH_FACTOR;
+  if (ownRate > 0 && ownRate >= VERSION_RATE_RATIO * otherRate) {
+    return { kind: "faster", id, share, ratio: otherRate > 0 ? ownRate / otherRate : Infinity };
+  }
+  return { kind: "other" };
 }
 
 /** A field summed over versions, a missing or negative count read as 0. */
@@ -319,6 +351,11 @@ export function scoreChange(
   return Math.round(score * 100) / 100;
 }
 
+/** The ranking scope of a repository, matched regardless of case. */
+export function scopeOf(scopes: readonly RepoScope[], repo: string): RepoScope | undefined {
+  return scopes.find((scope) => scope.repo.toLowerCase() === repo.toLowerCase());
+}
+
 export type RankedChange = { change: ChangeCandidate; score: number };
 
 /**
@@ -330,13 +367,12 @@ export function rankChanges(
   { anchorMs, scopes, versions }: { anchorMs: number; scopes: readonly RepoScope[]; versions?: readonly VersionShare[] },
   { min, limit }: { min: number; limit: number },
 ): RankedChange[] {
-  const scopeOf = (repo: string) => scopes.find((scope) => scope.repo.toLowerCase() === repo.toLowerCase());
   const nearness = (change: ChangeCandidate) => {
     const minutes = Math.abs(minutesBefore(change, anchorMs));
     return Number.isFinite(minutes) ? minutes : Infinity;
   };
   return candidates
-    .map((change) => ({ change, score: scoreChange(change, { anchorMs, scope: scopeOf(change.repo), versions }) }))
+    .map((change) => ({ change, score: scoreChange(change, { anchorMs, scope: scopeOf(scopes, change.repo), versions }) }))
     .filter(({ score }) => score >= min)
     .sort(
       (a, b) =>

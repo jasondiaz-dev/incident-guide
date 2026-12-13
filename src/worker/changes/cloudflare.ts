@@ -16,12 +16,15 @@ import type { ChangeCandidate, ChangeList, ChangeSource } from "./types";
 
 const WORKER_PAGE = 100;
 const AUDIT_PAGE = 500;
+/** The read calls one list makes at most: the scan gives the client the same budget (CLOUDFLARE_MAX_CALLS). */
+const MAX_CALLS = 6;
 const MAX_DETAILS = 2;
 const MAX_AUDIT_CHANGES = 20;
 const MAX_TEXT = 120;
 const SAFE_ID = /^[a-z0-9_-]+$/i;
 const WORKER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const SHA = /(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])/i;
+const SHAS = new RegExp(SHA.source, "gi");
 const WORKER_URI = /\/workers\/(?:scripts|services)\/([^/]+)/;
 const AUDIT_ACTIONS = new Set(["create", "update", "delete"]);
 
@@ -56,9 +59,11 @@ export function cloudflareChanges(
         const at = Date.parse(time ?? "");
         return at >= since && at <= until;
       };
+      // The version details get the calls the audit log leaves (readDeployments).
+      const auditRead = readAudit(client, start, end, within);
       const [workerChanges, audit] = await Promise.all([
-        readDeployments(client, script, start, end, within, context),
-        readAudit(client, start, end, within),
+        readDeployments(client, script, start, end, within, context, auditRead.then(({ calls }) => calls, () => 0)),
+        auditRead,
       ]);
       return {
         candidates: [...workerChanges.candidates, ...auditCandidates(audit.entries, context, workerChanges.deployments)],
@@ -80,6 +85,8 @@ async function readDeployments(
   until: string,
   within: (time: string | undefined) => boolean,
   context: CloudflareChangeContext,
+  /** How many calls the audit log's read made, once it is done. */
+  auditCalls: Promise<number>,
 ): Promise<ChangeList & { deployments: Deployment[] }> {
   const [deployPage, versionPage] = await Promise.all([
     client.get<DeploymentsResponse>(`${script}/deployments`, { since, until, per_page: WORKER_PAGE }),
@@ -92,26 +99,35 @@ async function readDeployments(
   let partial = !deployItems || pageMayContinue(deployItems.length, WORKER_PAGE, deployPage.result_info);
   const versionsCut = !versionItems || pageMayContinue(versionItems.length, WORKER_PAGE, versionPage.result_info);
 
-  // `since` leaves out the deployment the window's first one replaced. When that first one may be
-  // a rollback, read it (spending one of the detail calls, to stay within six).
+  // `since` leaves out the deployment the window's first one replaced. Read it, once, whenever the
+  // window holds a deployment (#63): the first one, often the bad one, can be rolled back to it,
+  // and a first one that may itself be a rollback is named against it.
   let detailBudget = MAX_DETAILS;
+  let prior: Deployment | undefined;
   const first = deployments[0];
-  if (first && within(first.created_on) && mayRollBack(first, versions)) {
-    detailBudget--;
+  const firstMayRollBack = first !== undefined && within(first.created_on) && mayRollBack(first, versions);
+  if (first && within(first.created_on)) {
     try {
       const before = await client.get<DeploymentsResponse>(`${script}/deployments`, {
         until: new Date(Date.parse(since) - 1).toISOString(),
         per_page: WORKER_PAGE,
       });
       // The newest one, whichever order the API lists them in.
-      const prior = orderedDeployments(before.result?.deployments ?? [])
+      prior = orderedDeployments(before.result?.deployments ?? [])
         .filter((deployment) => Date.parse(deployment.created_on) < Date.parse(first.created_on))
         .at(-1);
       if (prior) deployments.unshift(prior);
     } catch (error) {
-      if (stopped(error)) partial = true;
-      else if (!unavailable(error)) throw error;
+      // Losing it only leaves the first deployment without a rollback, unless the first may itself
+      // be a rollback: then it counts as it did before #63, since that one can't be named.
+      if (firstMayRollBack) {
+        if (stopped(error)) partial = true;
+        else if (!unavailable(error)) throw error;
+      }
     }
+    // Six calls in all: the deployments, the versions and this read, then the audit log's pages,
+    // and version details in what is left, up to MAX_DETAILS.
+    detailBudget = Math.min(MAX_DETAILS, MAX_CALLS - 3 - (await auditCalls));
   }
 
   // Spend detail calls on the newest candidates missing a message or a tag. A rollback needs
@@ -143,9 +159,11 @@ async function readDeployments(
     else if (!unavailable(error)) throw error;
   }
   // A long-lived Worker always fills the versions page; that matters only when a deployment
-  // compared here (one in the window, or the one before it) names a version the page lacks.
-  const compared = deployments.filter((deployment, index) =>
-    within(deployment.created_on) || within(deployments[index + 1]?.created_on));
+  // compared here (one in the window, or the one before it) names a version the page lacks. The
+  // one read from before the window is compared only when the first may be a rollback: as a
+  // rollback target alone, its version's SHA is a detail it can go without.
+  const compared = deployments.filter((deployment, index) => (deployment !== prior || firstMayRollBack) &&
+    (within(deployment.created_on) || within(deployments[index + 1]?.created_on)));
   if (versionsCut && compared.some((deployment) =>
     (deployment.versions ?? []).some((item) => item?.version_id && !versions.has(item.version_id)))) partial = true;
   const candidates = deploymentCandidates(deployments, [...versions.values()], context).filter(({ at }) => within(at));
@@ -162,8 +180,8 @@ function mayRollBack(deployment: Deployment, versions: ReadonlyMap<string, Worke
     (versionNumber(version) ?? 0) > number && !(Date.parse(version.metadata?.created_on ?? "") >= at));
 }
 
-/** The audit entries read in the window, before they become candidates. */
-type AuditRead = { entries: AuditEntry[]; partial: boolean; notes?: string[] };
+/** The audit entries read in the window, before they become candidates, and the calls it made. */
+type AuditRead = { entries: AuditEntry[]; partial: boolean; notes?: string[]; calls: number };
 
 async function readAudit(
   client: CloudflareClient,
@@ -174,11 +192,15 @@ async function readAudit(
   // Views are dropped below anyway; asking Cloudflare to leave them out keeps reads from filling
   // the two pages. An API that refuses the filter (a 400) is asked once more without it.
   let filtered = true;
-  const read = (cursor?: string) => client.get<AuditLogResponse>("/logs/audit", {
-    since, before, limit: AUDIT_PAGE, direction: "desc",
-    ...(filtered ? { "action_type.not": "view" } : {}),
-    ...(cursor ? { cursor } : {}),
-  });
+  let calls = 0;
+  const read = (cursor?: string) => {
+    calls++;
+    return client.get<AuditLogResponse>("/logs/audit", {
+      since, before, limit: AUDIT_PAGE, direction: "desc",
+      ...(filtered ? { "action_type.not": "view" } : {}),
+      ...(cursor ? { cursor } : {}),
+    });
+  };
   const entries = new Map<string, AuditEntry>();
   const kept = () => [...entries.values()];
   let cursor: string | undefined;
@@ -197,15 +219,15 @@ async function readAudit(
       // A token without Audit Logs Read gets a 403 every time: that is a note, not a limit, so the
       // scan isn't partial for it. Losing a later page does cut the list short.
       if (unavailable(error)) {
-        return { entries: kept(), partial: page > 0, notes: ["Cloudflare audit log unavailable."] };
+        return { entries: kept(), partial: page > 0, notes: ["Cloudflare audit log unavailable."], calls };
       }
       if (stopped(error)) {
-        return { entries: kept(), partial: true, notes: ["Cloudflare audit log read cut short."] };
+        return { entries: kept(), partial: true, notes: ["Cloudflare audit log read cut short."], calls };
       }
       throw error;
     }
     const items = response.result;
-    if (!items) return { entries: kept(), partial: true, notes: ["Cloudflare audit log response was incomplete."] };
+    if (!items) return { entries: kept(), partial: true, notes: ["Cloudflare audit log response was incomplete."], calls };
     for (const item of items) if (within(item?.action?.time)) entries.set(item.id, item);
     cursor = response.result_info?.cursor;
     // Only the last page read says whether more may follow: a full first page whose cursor led
@@ -213,7 +235,7 @@ async function readAudit(
     partial = Boolean(cursor) || pageMayContinue(items.length, AUDIT_PAGE, response.result_info);
     if (!cursor) break;
   }
-  return { entries: kept(), partial };
+  return { entries: kept(), partial, calls };
 }
 
 function pageMayContinue(count: number, size: number, info?: ResultInfo): boolean {
@@ -253,6 +275,9 @@ export function deploymentCandidates(
     // A rollback puts an older version back, so it shares that version with the deployment that
     // first shipped it: its ref says what it was, so people can name either one in chat.
     const rollback = previous !== undefined && rolledBack(previous, deployment, byId);
+    // Rolling a rollback "back" would put the newer version it replaced live again, and a
+    // deployment a later one already rolled back or replaced has nothing left to roll back.
+    const rollbackTo = rollback || !stillLive(deployment, id, ordered.at(-1)) ? undefined : versionLiveBefore(previous, id, byId, worker);
     const title = rollback
       ? `Rolled back ${worker} to version ${number}`
       : `Deployed version ${number ?? short} of ${worker}${traffic}${message ? `: ${cap(message)}` : ""}`;
@@ -268,11 +293,38 @@ export function deploymentCandidates(
       workerVersion: id,
       ...(number !== undefined ? { versionNumber: number } : {}),
       ...(sha ? { sha: sha.toLowerCase() } : {}),
+      ...(rollbackTo ? { rollbackTo } : {}),
       files: null,
       origin: "cloudflare",
       ...(simulated ? { simulated: true } : {}),
     }];
   });
+}
+
+/**
+ * The version rolling a deployment back would put live (#63): the one the deployment before it had
+ * live on its own, at 100%, when it isn't this deployment's. None when that deployment split
+ * traffic between versions, or there was none. Its SHA is from its tag or message.
+ */
+function versionLiveBefore(
+  previous: Deployment | undefined,
+  selectedId: string,
+  byId: ReadonlyMap<string, WorkerVersion>,
+  worker: string,
+): ChangeCandidate["rollbackTo"] {
+  const live = previous?.versions?.length === 1 ? previous.versions[0] : undefined;
+  if (!previous || !live || live.percentage !== 100 || !safeId(live.version_id) || live.version_id === selectedId) return undefined;
+  const { sha } = annotations(previous, byId.get(live.version_id));
+  return { worker, versionId: live.version_id, ...(sha ? { sha: sha.toLowerCase() } : {}) };
+}
+
+/**
+ * The deployment's version still runs (#63): the deployment is the newest read, or the newest still
+ * gives that version some traffic (a rollout stepped up or promoted, or a rollback to it).
+ * Deployments after the window's end aren't read, so a later rollback or fix isn't seen.
+ */
+function stillLive(deployment: Deployment, versionId: string, newest: Deployment | undefined): boolean {
+  return newest === deployment || (newest?.versions ?? []).some((item) => item?.version_id === versionId && item.percentage > 0);
 }
 
 function orderedDeployments(deployments: readonly Deployment[]): Deployment[] {
@@ -312,8 +364,16 @@ function annotations(deployment: Deployment, version: WorkerVersion | undefined)
   return {
     message: deployMessage || versionMessage,
     tag: versionTag || deployTag,
-    sha: (versionTag.match(SHA) ?? deployTag.match(SHA) ?? deployMessage.match(SHA) ?? versionMessage.match(SHA))?.[0],
+    sha: versionTag.match(SHA)?.[0] ?? deployTag.match(SHA)?.[0] ?? messageSha(deployMessage) ?? messageSha(versionMessage),
   };
+}
+
+/**
+ * The first SHA in a message that isn't only digits: "Release 20261213" names no commit (#63). A
+ * tag's SHA is trusted whatever its digits, since tags carry the commit's hash.
+ */
+function messageSha(message: string): string | undefined {
+  return message.match(SHAS)?.find((run) => !/^\d+$/.test(run));
 }
 
 /**

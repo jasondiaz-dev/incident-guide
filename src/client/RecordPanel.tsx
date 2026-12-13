@@ -1,11 +1,11 @@
 import { useState } from "react";
-import type { ChannelHealth, Incident, IncidentSnapshot, Job, JobStep, Role } from "../shared/incident";
+import type { ChannelHealth, Incident, IncidentSnapshot, Job, JobStep, Role, SuspectedChange } from "../shared/incident";
 import { isNamed } from "../shared/roles";
 import { formatTime, formatDateTime } from "./api";
 import { Markdown } from "./Markdown";
 import { RoleDecisionButtons, type RoleDecider } from "./RoleConfirm";
 import { MeasuredImpactFact, SignalsSection } from "./SignalsSection";
-import { STATUS_LABELS, changeTiming, httpsUrl, orderForDisplay } from "../shared/suspects";
+import { changeTiming, commitLinkText, httpsUrl, leadDetails, orderForDisplay, suspectBadge } from "../shared/suspects";
 import { SuspectDecisionButtons, type SuspectDecider } from "./SuspectDecision";
 
 function capitalize(s: string): string {
@@ -282,33 +282,15 @@ export function RecordPanel({
           <p className="empty">None yet. The Guide checks GitHub once it knows the affected service.</p>
         ) : (
           <ul className="suspects">
-            {orderForDisplay(incident.suspectedChanges).map((change) => {
-              const timing = changeTiming(change.at, incident.startedAt);
-              const earlier = change.status === "suspected" && change.outdated;
-              // Only https urls become links, as in SignalsSection.
-              const href = httpsUrl(change.url);
-              return (
-                <li key={change.url} className={"suspect " + change.status + (earlier ? " outdated" : "")}>
-                  {href ? (
-                    <a href={href} target="_blank" rel="noopener noreferrer">{change.ref} {change.title}</a>
-                  ) : (
-                    <span>{change.ref} {change.title}</span>
-                  )}
-                  <span className="muted">
-                    {change.kind} · {change.where} · {formatTime(change.at)}
-                    {timing && ` · ${timing}`}
-                  </span>
-                  <span className={"badge suspect-" + change.status}>{earlier ? "Earlier check" : STATUS_LABELS[change.status]}</span>
-                  {change.decidedBy && <span className="muted">by {change.decidedBy}</span>}
-                  {change.simulated && <span className="tag-simulated">Simulated</span>}
-                  {change.reason && <p className="reason">{change.reason}</p>}
-                  {/* An earlier check's lead can still be confirmed or ruled out; deciding clears the mark. */}
-                  {suspectDecider && incident.status !== "resolved" && (
-                    <SuspectDecisionButtons change={change} decider={suspectDecider} />
-                  )}
-                </li>
-              );
-            })}
+            {orderForDisplay(incident.suspectedChanges).map((change) => (
+              <SuspectLead
+                key={change.url}
+                change={change}
+                startedAt={incident.startedAt}
+                decider={suspectDecider}
+                resolved={incident.status === "resolved"}
+              />
+            ))}
           </ul>
         )}
       </section>
@@ -367,5 +349,50 @@ export function RecordPanel({
         </section>
       )}
     </div>
+  );
+}
+
+/** One change worth a look: its title, badge (the level while undecided), evidence, commit link, fix and reason. */
+export function SuspectLead({
+  change,
+  startedAt,
+  decider,
+  resolved,
+}: {
+  change: SuspectedChange;
+  startedAt: string;
+  decider?: SuspectDecider;
+  resolved: boolean;
+}) {
+  const timing = changeTiming(change.at, startedAt);
+  const earlier = change.status === "suspected" && change.outdated;
+  const { confidence, evidence, commitUrl, suggestedFix } = leadDetails(change);
+  // Only https urls become links, as in SignalsSection.
+  const href = httpsUrl(change.url);
+  return (
+    <li className={"suspect " + change.status + (earlier ? " outdated" : "")}>
+      {href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer">{change.ref} {change.title}</a>
+      ) : (
+        <span>{change.ref} {change.title}</span>
+      )}
+      <span className="muted">
+        {change.kind} · {change.where} · {formatTime(change.at)}
+        {timing && ` · ${timing}`}
+      </span>
+      <span className={"badge suspect-" + change.status + (confidence ? " confidence-" + confidence : "")}>{suspectBadge(change)}</span>
+      {change.decidedBy && <span className="muted">by {change.decidedBy}</span>}
+      {change.simulated && <span className="tag-simulated">Simulated</span>}
+      {evidence && <p className="evidence">{evidence}</p>}
+      {commitUrl && (
+        <p className="commit-link">
+          <a href={commitUrl} target="_blank" rel="noopener noreferrer">{commitLinkText(commitUrl)}</a>
+        </p>
+      )}
+      {suggestedFix && <p className="suggested-fix">{`Suggested fix: ${suggestedFix}`}</p>}
+      {change.reason && <p className="reason">{change.reason}</p>}
+      {/* An earlier check's lead can still be confirmed or ruled out; deciding clears the mark. */}
+      {decider && !resolved && <SuspectDecisionButtons change={change} decider={decider} />}
+    </li>
   );
 }

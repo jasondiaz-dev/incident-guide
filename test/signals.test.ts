@@ -258,6 +258,11 @@ describe("the opening's metrics check", () => {
     expect(state.opening.steps.map((step) => step.name).filter((name) => name === "signals" || name === "changes")).toEqual(["signals", "changes"]);
     const [top] = state.suspectedChanges;
     expect(top).toMatchObject({ ref: "PR #48", kind: "deploy", score: 0.98, at: minutesFrom(onset, -2) });
+    expect(top).toMatchObject({
+      confidence: "high",
+      evidence: expect.stringMatching(/^deployed 2 min before the onset; its version 7f3a9c1 carries \d+% of failures$/),
+      suggestedFix: expect.stringMatching(/^Roll back acme-checkout to version [0-9a-f]{7}( \([0-9a-z]+\))?, the one live before this deploy; then revert PR #48$/),
+    });
     // The Cloudflare deployment of version 7f3a9c1 names PR #48, so it isn't a change of its own.
     expect(state.suspectedChanges.filter((change) => change.ref.includes("7f3a9c1"))).toEqual([]);
     expect(state.changeScan).toMatchObject({ status: "done", githubSimulated: true, cloudflareSimulated: true });

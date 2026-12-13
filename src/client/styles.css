@@ -1209,3 +1209,17 @@ li.suspect.ruled_out > a {
   gap: 0.25rem 0.5rem;
   margin: 0 0 0.5rem;
 }
+
+/* A lead's confidence, evidence, commit link and suggested fix (#63) */
+.suspect .evidence,
+.suspect .commit-link,
+.suspect .suggested-fix {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.badge.confidence-low {
+  background: var(--surface-2);
+  color: var(--muted);
+}

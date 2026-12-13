@@ -120,10 +120,10 @@ describe("the opening Workflow's look for recent changes", () => {
     const posts = await simulatedPosts(id);
     // Channels give the landing time absolute (the web app and the prompt give it relative).
     expect(posts.filter((post) => post.startsWith("slack: Change worth a look: [PR #48 "))).toEqual([
-      expect.stringMatching(new RegExp(`\\(simulated\\) · deployed \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC\\n${escapeRegExp(PR_48_REASON)}$`)),
+      expect.stringMatching(new RegExp(`\\(simulated\\) · deployed \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC · Medium confidence: deployed 2 min before the start; no version data\\n${escapeRegExp(PR_48_REASON)}\\nSuggested fix: Revert PR #48$`)),
     ]);
     expect(posts.filter((post) => post.startsWith("jira: Comment: change worth a look, [PR #48 "))).toEqual([
-      expect.stringMatching(new RegExp(`\\(simulated\\), deployed \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC\\. ${escapeRegExp(PR_48_REASON)}$`)),
+      expect.stringMatching(new RegExp(`\\(simulated\\), deployed \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC · Medium confidence: deployed 2 min before the start; no version data\\. ${escapeRegExp(PR_48_REASON)}\\nSuggested fix: Revert PR #48$`)),
     ]);
     expect(posts.filter((post) => post.includes("commit 3f9a2c1") && post.includes(HEALTH_REASON))).toHaveLength(2);
 

@@ -295,6 +295,32 @@ describe("Jira change comments", () => {
     });
   });
 
+  async function paragraphsFor(event: Parameters<NonNullable<ReturnType<typeof jiraOutbound>["deliver"]>>[1]) {
+    const calls = mockJira(({ path, method }) => {
+      if (method === "GET") return { comments: [], total: 0 };
+      if (path === "/issue/INC-12/comment" && method === "POST") return {};
+      throw new Error(`Unexpected ${method} ${path}`);
+    });
+    await jiraOutbound(credentials).deliver(linked, event, { id: 1, attempt: 1 });
+    const body = (calls.find(({ method }) => method === "POST")?.body as { body: { content: { content: { text: string; marks?: { attrs: { href: string } }[] }[] }[] } }).body;
+    return body.content.map(({ content: [node] }) => ({ text: node.text, href: node.marks?.[0]?.attrs.href }));
+  }
+
+  it("adds the confidence, commit link and suggested fix (#63)", async () => {
+    const cfLead = {
+    ...change, source: "cloudflare" as const, where: "acme-checkout", ref: "deploy 7f3a9c1", title: "Deployed version 42 of acme-checkout",
+    url: "https://dash.cloudflare.com/0123/workers/services/view/acme-checkout/production/deployments#d42",
+    confidence: "high" as const, evidence: "deployed in the onset minute; its version 7f3a9c1 carries 98% of failures",
+    commitUrl: "https://github.com/acme/checkout/commit/9c4e7b2",
+    suggestedFix: "Roll back acme-checkout to version 41a0000, the one live before this deploy",
+  };
+    await expect(paragraphsFor({ type: "suspect_found", change: cfLead })).resolves.toEqual([
+      { text: `Change worth a look: deploy 7f3a9c1 Deployed version 42 of acme-checkout, deployed 2026-12-05 10:00 UTC · High confidence: ${cfLead.evidence}. ${change.reason}`, href: cfLead.url },
+      { text: "GitHub commit 9c4e7b2", href: cfLead.commitUrl },
+      { text: `Suggested fix: ${cfLead.suggestedFix}`, href: undefined },
+    ]);
+  });
+
   it("does not link a url that isn't https", async () => {
     const { href } = await commentFor({ type: "suspect_found", change: { ...change, url: "javascript:alert(1)" } });
     expect(href).toBeUndefined();
