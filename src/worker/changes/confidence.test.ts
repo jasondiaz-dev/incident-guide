@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { SuspectConfidence } from "../../shared/incident";
-import { CONFIDENCE_WINDOW_MIN, confidenceOf, type ConfidenceContext } from "./confidence";
+import { CONFIDENCE_WINDOW_MIN, commitUrlOf, confidenceOf, suggestedFixOf, type ConfidenceContext } from "./confidence";
 import { CLOUDFLARE_ACCOUNT_REPO } from "./score";
 import type { ChangeCandidate, RepoScope } from "./types";
 
@@ -69,3 +69,29 @@ const cases: [ChangeCandidate, Partial<ConfidenceContext>, SuspectConfidence, st
 it.each(cases)("rates case %# (#63)", (c, ctx, confidence, evidence) =>
   expect(confidenceOf(c, { anchorMs: T, anchor: "onset", scope: WHOLE, versions: TIED, ...ctx })).toEqual({ confidence, evidence }));
 it("uses a 30-minute window", () => expect(CONFIDENCE_WINDOW_MIN).toBe(30));
+
+const cf = { origin: "cloudflare" as const, repo: "acme-checkout", ref: "deploy 7f3a9c1", sha: "9c4e7b2" };
+const LINK = "https://github.com/acme/checkout/commit/9c4e7b2";
+const BACK = "Roll back acme-checkout to version 1b2c3d4, the one live before this deploy";
+const to41 = { rollbackTo: { worker: "acme-checkout", versionId: V41 } };
+const fix = (c: ChangeCandidate, ctx: { scope?: RepoScope; commitUrl?: string } = {}) => suggestedFixOf(c, { scope: WHOLE, ...ctx });
+it("suggests a rollback, a revert, or both (#63)", () => {
+  expect(fix(deploy(2, { ...cf, rollbackTo: { worker: "acme-checkout", versionId: "54528b2c-0000-4000-8000-000000000040", sha: "5322486" } })))
+    .toBe("Roll back acme-checkout to version 54528b2 (5322486), the one live before this deploy");
+  expect(fix(change("pr", 5, { ref: "PR #48", prNumber: 48 }))).toBe("Revert PR #48");
+  expect(fix(change("commit", 5, { ref: "commit ff79b37" }))).toBe("Revert commit ff79b37");
+  expect(fix(deploy(2, { ref: "PR #48", prNumber: 48, ...to41 }))).toBe(`${BACK}; then revert PR #48`);
+  expect(fix(deploy(2, cf), { commitUrl: LINK })).toBe("Revert commit 9c4e7b2"); // Review Focus 1
+  expect(fix(deploy(2, { ...cf, ...to41 }), { commitUrl: LINK })).toBe(`${BACK}; then revert commit 9c4e7b2`);
+  expect(fix(deploy(2, { ref: "PR #50", prNumber: 50, files: ["docs/timeouts.md"], ...to41 }))).toBe(BACK); // Review Focus 4
+  expect(fix(deploy(2, { ref: "PR #50", prNumber: 50, files: ["services/cart/a.ts"], ...to41 }), { scope: PATHED })).toBe(BACK);
+  for (const none of [change("config", 1, { origin: "cloudflare" }), change("release", 5, { ref: "v1.8.0" }), deploy(2, cf)]) expect(fix(none)).toBeUndefined();
+  expect(fix(deploy(2, { ...cf, ref: "rollback 41a0000", title: "Rolled back acme-checkout to version 41" }), { commitUrl: LINK })).toBeUndefined();
+});
+it("links a commit only when the repository is certain (#63)", () => {
+  const unfolded = deploy(2, { ...cf, url: "https://dash.cloudflare.com/0123/workers/services/view/acme-checkout/production/deployments#d42" });
+  expect(commitUrlOf(change("pr", 5, { url: "https://github.com/acme/checkout/pull/48" }), [])).toBe("https://github.com/acme/checkout/pull/48");
+  expect(commitUrlOf(unfolded, ["acme/checkout"])).toBe(LINK);
+  for (const repos of [["acme/checkout", "acme/platform"], []]) expect(commitUrlOf(unfolded, repos)).toBeUndefined();
+  expect(commitUrlOf({ ...unfolded, simulated: true }, ["acme/checkout"])).toBeUndefined();
+});
