@@ -99,7 +99,7 @@ describe("real Slack channel", () => {
     });
     const posts = calls.filter(({ method }) => method === "chat.postMessage");
     expect(posts).toHaveLength(1);
-    expect(posts[0]?.args.text).toContain(`*INC-12: Checkout error*\n*Severity:* SEV2\n<${JIRA}|INC-12> · <${WEB}|Open the web incident>\nErrors &gt; 20%`);
+    expect(posts[0]?.args.text).toContain(`*INC-12: Checkout error*\n*Severity:* SEV2\n<${JIRA}|Jira INC-12> · <${WEB}|Open the web incident>\nErrors &gt; 20%`);
     expect(calls.filter(({ method }) => method === "users.lookupByEmail")).toHaveLength(1);
     expect(calls.at(-1)?.method).toBe("conversations.invite");
   });

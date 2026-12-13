@@ -69,6 +69,8 @@ export function incidentPromptContext(incident: Incident, now: Date, timeZone: s
   const clock = localClock(now, timeZone);
   return `Time: it is now ${clock.local} in the user's time zone (${timeZone}, UTC${clock.offset}). Times the user mentions are in that zone. Write ISO 8601 with that offset, e.g. ${clock.date}T14:05:00${clock.offset}.
 
+In the record, incidentKey is this incident's own key, and links holds this incident's Jira ticket (jiraTicket, its key, and jiraUrl) and Slack channel (slackChannel): when someone asks for the ticket or the channel, give its key and link. The Jira ticket's key can start with INC- like an incident's key, but it names the ticket, not an incident. The INC keys under similarPastIncidents are other, earlier incidents, never this incident's Jira ticket.
+
 The incident record right now (times in the user's zone):
 ${JSON.stringify(recordForPrompt(incident, timeZone), null, 1)}`;
 }
@@ -79,16 +81,29 @@ function awaitingForPrompt(incident: Incident): string[] | undefined {
   return waiting.length === 0 ? undefined : waiting.map((change) => change.summary);
 }
 
+/**
+ * The Jira ticket and Slack channel opened for this incident (#62), without empty values;
+ * undefined before either exists. The ticket's key is jiraTicket, not key: the Jira project's
+ * keys look like incident keys (INC-7), and similarPastIncidents names incidents by theirs.
+ */
+function linksForPrompt({ links }: Incident) {
+  const shown = { jiraTicket: links.jiraKey || undefined, jiraUrl: links.jiraUrl || undefined, slackChannel: links.slackUrl || undefined };
+  return Object.values(shown).some(Boolean) ? shown : undefined;
+}
+
 /** The parts of the record the model needs, without empty fields. */
 function recordForPrompt(incident: Incident, timeZone: string) {
   const local = (iso: string) => localClock(new Date(iso), timeZone).local;
   return {
+    // As the web header names it; 0 until the TeamAgent assigns a number.
+    incidentKey: incident.number > 0 ? `INC-${incident.number}` : undefined,
     title: incident.title || undefined,
     service: incident.service,
     severity: incident.severity ?? "not set",
     status: incident.status,
     started: local(incident.startedAt),
     resolved: incident.resolvedAt ? local(incident.resolvedAt) : undefined,
+    links: linksForPrompt(incident),
     roles: incident.roles,
     rolesAwaitingConfirmation: namesByRole(incident.proposedRoles, (proposal) => proposal.person),
     rolesDeclined: namesByRole(incident.declinedRoles, (names) => names.join(", ")),

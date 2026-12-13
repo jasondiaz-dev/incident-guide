@@ -4,6 +4,12 @@ import { chatInstructions, incidentPromptContext } from "./prompt";
 import { extractSlack } from "./slack-extraction";
 import { writeAnalysis } from "./workflow-prompts";
 
+/** What the web chat and the Slack extraction are told about the record's key and links (#62). */
+const LINKS_RULES = [
+  "links holds this incident's Jira ticket (jiraTicket, its key, and jiraUrl) and Slack channel (slackChannel): when someone asks for the ticket or the channel, give its key and link.",
+  "The INC keys under similarPastIncidents are other, earlier incidents, never this incident's Jira ticket.",
+];
+
 describe("incidentPromptContext", () => {
   const incident = blankIncident("inc", new Date("2026-12-05T10:00:00Z"));
   const change = (where: string, ref: string, url: string, extra: Partial<SuspectedChange> = {}): SuspectedChange => ({
@@ -52,6 +58,39 @@ describe("incidentPromptContext", () => {
     const context = incidentPromptContext(record, new Date(at), "UTC");
     const shown = JSON.parse(context.slice(context.indexOf("{"))) as { changesAwaitingConfirmation: string[] };
     expect(shown.changesAwaitingConfirmation).toEqual(["Move the status to monitoring"]);
+  });
+
+  describe("this incident's own key and the Jira ticket and Slack channel it opened (#62)", () => {
+    const now = new Date("2026-12-05T10:05:00Z");
+    const jiraUrl = "https://example.atlassian.net/browse/INC-7";
+    const slackUrl = "https://slack.com/app_redirect?channel=C1";
+    // The Jira project key is INC too, so the ticket's key looks like an incident's key.
+    const opened: Incident = { ...incident, number: 2, links: { jiraKey: "INC-7", jiraUrl, slackChannelId: "C1", slackUrl } };
+    const recordOf = (shown: Incident) => {
+      const context = incidentPromptContext(shown, now, "UTC");
+      return JSON.parse(context.slice(context.indexOf("{"))) as Record<string, unknown>;
+    };
+
+    it("names the incident by its key and gives its Jira ticket and Slack channel", () => {
+      const record = recordOf(opened);
+      expect(record.incidentKey).toBe("INC-2");
+      expect(record.links).toEqual({ jiraTicket: "INC-7", jiraUrl, slackChannel: slackUrl });
+    });
+
+    it("leaves out what hasn't been provisioned", () => {
+      const blank = recordOf(incident);
+      expect(blank).not.toHaveProperty("incidentKey");
+      expect(blank).not.toHaveProperty("links");
+      // The Jira step records the key before it returns the URL.
+      expect(recordOf({ ...opened, links: { jiraKey: "INC-7", jiraUrl: "" } }).links).toEqual({ jiraTicket: "INC-7" });
+    });
+
+    it("tells the chat model the links are this incident's, and past incidents' keys are other incidents", () => {
+      const prompt = chatInstructions(opened, now, "UTC");
+      expect(prompt).toContain('"jiraTicket": "INC-7"');
+      expect(prompt).toContain(jiraUrl);
+      for (const rule of LINKS_RULES) expect(prompt).toContain(rule);
+    });
   });
 });
 
