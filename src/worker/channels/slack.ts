@@ -62,7 +62,8 @@ export function slackOutbound(token: string, responderEmails = ""): ChannelAdapt
         const details = [
           `*INC-${incident.number}: ${escapeSlack(incident.title)}*`,
           `*Severity:* ${incident.severity ?? "Not set"}`,
-          [link(incident.links.jiraUrl, incident.links.jiraKey ?? "Jira"), link(context?.webUrl, "Open the web incident")].filter(Boolean).join(" · "),
+          // "Jira INC-7", not "INC-7": the Jira key looks like the incident's own key in the line above.
+          [link(incident.links.jiraUrl, incident.links.jiraKey ? `Jira ${incident.links.jiraKey}` : "Jira"), link(context?.webUrl, "Open the web incident")].filter(Boolean).join(" · "),
           ...(context?.description ? [escapeSlack(shorten(context.description, 1800))] : []),
         ].filter(Boolean);
         const key = await messageKey(incident.id, "kickoff");
