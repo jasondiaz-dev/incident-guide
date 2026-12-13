@@ -138,7 +138,7 @@ The React app is served by the same Worker as [static assets](https://developers
 | `src/worker/events.ts` | Server-Sent Events from an agent to every open browser |
 | `src/shared/` | The incident record type, shared by the Worker and the React app |
 | `src/worker/webhooks.ts` | `/webhooks/<channel>`: checks the signature, answers at once, then routes the events to their incident |
-| `src/worker/changes/` | Recent changes (#17): which repositories a service maps to, the GitHub client (GET requests only), the simulated history, the Worker's Cloudflare deployments and audit-log entries as changes (#19), scoring with the Worker-version factor, and the scan that merges into the record |
+| `src/worker/changes/` | Recent changes (#17): which repositories a service maps to, the GitHub client (GET requests only), the simulated history, the Worker's Cloudflare deployments and audit-log entries as changes (#19), scoring with the Worker-version factor, and the scan that merges into the record, and each lead's confidence level with its evidence, commit link and suggested fix (#63) |
 | `src/worker/signals/` | Cloudflare metrics (#19): the read-only API client and its allow-list, the GraphQL analytics and Workers Logs readers, onset, recovery and impact detection in code, the findings' texts and dashboard links, the record reducer and the watch's cadence, the settings gate, and the simulated source with its fixture |
 | `src/worker/channels/` | The adapter interface and registry, the outbox, real and simulated Slack and Jira adapters, and their webhook receivers |
 | `src/client/` | The React app: the workspace page, the incident page (feed, composer, record panel), and the hook that keeps the live record and feed |
