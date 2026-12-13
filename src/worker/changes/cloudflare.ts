@@ -11,7 +11,7 @@ import type {
   VersionsResponse,
   WorkerVersion,
 } from "../signals/types";
-import { DEPLOY_SETTINGS_MS, SCRIPT_SETTINGS, auditPath, notAChange, shortIds } from "./audit-rules.mjs";
+import { auditPath, deploySettings, notAChange, shortIds } from "./audit-rules.mjs";
 import type { ChangeCandidate, ChangeList, ChangeSource } from "./types";
 
 const WORKER_PAGE = 100;
@@ -338,7 +338,7 @@ export function auditCandidates(
     if (named && named !== worker) return [];
     const scope = cleanText(entry.resource?.scope).toLowerCase();
     if (!named && scope && scope !== "account" && scope !== "zone") return [];
-    if (SCRIPT_SETTINGS.test(uri) && deployed.some((time) => at >= time && at - time <= DEPLOY_SETTINGS_MS)) return [];
+    if (deploySettings(entry, deployed)) return [];
     seen.add(entry.id);
     return [{ entry, named, at }];
   }).sort((a, b) => b.at - a.at).slice(0, MAX_AUDIT_CHANGES);

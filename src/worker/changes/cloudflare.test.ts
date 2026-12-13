@@ -238,6 +238,22 @@ describe("Cloudflare audit candidates", () => {
     expect(auditCandidates(entries, context)).toHaveLength(4);
   });
 
+  it("knows a script-settings patch without a uri by its description, and one with a uri by its path", () => {
+    const at = (minute: number, seconds = 0) => new Date(since + minute * 60_000 + seconds * 1000).toISOString();
+    const entry = (id: string, time: string, description: string, uri?: string) => audit(id, {
+      action: { type: "update", result: "success", time, description },
+      resource: { product: "workers", type: "script", id: worker },
+      ...(uri ? { raw: { uri: `/accounts/a${uri}` } } : {}),
+    });
+    const kept = auditCandidates([
+      entry("no-uri", at(3, 2), "Patch  Worker Script Settings "),
+      entry("no-uri-later", at(6), "Patch Worker Script Settings"),
+      // A uri decides: this one isn't the script settings, whatever its description says.
+      entry("other-path", at(3, 3), "Patch Worker Script Settings", `${script}/settings`),
+    ], context, [deploy("bad-deploy", 3, bad)]);
+    expect(kept.map(({ url }) => url.slice(url.indexOf("#") + 1))).toEqual(["no-uri-later", "other-path"]);
+  });
+
   it("lists only the deployment when a tail starts and wrangler patches settings in the deploy's minute", async () => {
     const at = (seconds: number) => new Date(Date.parse(iso(3)) + seconds * 1000).toISOString();
     const { client } = fakeClient((path) => {

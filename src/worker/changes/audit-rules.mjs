@@ -22,16 +22,35 @@ export const TAIL_SESSION = /^(?:start|stop|delete) worker tail$/i;
 export const SCRIPT_SETTINGS = /\/workers\/scripts\/[^/]+\/script-settings$/;
 export const DEPLOY_SETTINGS_MS = 2 * 60_000;
 
+/** A script-settings patch by its description, for an entry without a uri (like TAIL_SESSION). */
+export const SETTINGS_PATCH = /^patch worker script settings$/i;
+
 /** An entry's uri without its query, fragment or trailing slash. */
 export function auditPath(uri) {
   return typeof uri === "string" ? uri.split(/[?#]/, 1)[0].replace(/\/+$/, "") : "";
 }
 
+/** An entry's description on one line, or "". */
+function described(entry) {
+  const description = entry?.action?.description;
+  return typeof description === "string" ? description.replace(/\s+/g, " ").trim() : "";
+}
+
 /** Whether an audit entry is one of NOT_A_CHANGE's, by its uri, or a tail session by its description. */
 export function notAChange(entry) {
-  const description = entry?.action?.description;
-  return NOT_A_CHANGE.test(auditPath(entry?.raw?.uri)) ||
-    (typeof description === "string" && TAIL_SESSION.test(description.replace(/\s+/g, " ").trim()));
+  return NOT_A_CHANGE.test(auditPath(entry?.raw?.uri)) || TAIL_SESSION.test(described(entry));
+}
+
+/**
+ * Whether an audit entry is the script-settings patch of a deploy: SCRIPT_SETTINGS by its uri (or
+ * SETTINGS_PATCH by its description when it has none), within DEPLOY_SETTINGS_MS after one of
+ * `deployed`, the Worker's deployment times in milliseconds.
+ */
+export function deploySettings(entry, deployed) {
+  const uri = auditPath(entry?.raw?.uri);
+  const at = Date.parse(entry?.action?.time ?? "");
+  return (uri ? SCRIPT_SETTINGS.test(uri) : SETTINGS_PATCH.test(described(entry))) && Number.isFinite(at) &&
+    deployed.some((time) => at >= time && at - time <= DEPLOY_SETTINGS_MS);
 }
 
 /**

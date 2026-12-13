@@ -181,11 +181,13 @@ const fault = "2026-01-05T10:00:00.000Z";
 const rollback = "2026-01-05T10:02:00.000Z";
 const recordAt = Date.parse(rollback) + 20 * 60_000;
 
-// A Cloudflare account during a recorded #20 run, with these audit entries.
-function recordingFetcher(audit) {
+// A Cloudflare account during a recorded #20 run, with these audit entries (and these deployments
+// before the good one at 09:00, such as a rehearsal earlier that day).
+function recordingFetcher(audit, earlier = []) {
   const deploy = (version_id, created_on) => ({ created_on, versions: [{ version_id, percentage: 100 }] });
   return async (url, { body }) => {
     if (url.pathname.endsWith("/deployments")) return v4({ deployments: [
+      ...earlier.map(([version_id, created_on]) => deploy(version_id, created_on)),
       deploy(good, "2026-01-05T09:00:00.000Z"), deploy(bad, fault), deploy(good, rollback),
     ] });
     if (url.pathname.endsWith("/versions")) return v4({ items: [
@@ -233,7 +235,7 @@ test("records minute segments with scrubbed exception and audit metadata", async
   }
 });
 
-test("keeps a recorded audit entry's script upload, deployment, version, tail or settings kind", async () => {
+test("keeps a recorded audit entry's script upload, deployment, version or tail kind", async () => {
   const account = `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}`;
   const uris = [
     `${account}/workers/scripts/acme-checkout`,
@@ -244,7 +246,6 @@ test("keeps a recorded audit entry's script upload, deployment, version, tail or
     `${account}/workers/scripts/acme-checkout/content/v2`,
     `${account}/workers/scripts/acme-checkout/tails`,
     `${account}/workers/scripts/acme-checkout/tails/${bad}`,
-    `${account}/workers/scripts/acme-checkout/script-settings`,
     `${account}/workers/scripts/acme-checkout/settings`,
   ];
   const fetcher = recordingFetcher(uris.map((uri) => ({
@@ -253,11 +254,10 @@ test("keeps a recorded audit entry's script upload, deployment, version, tail or
     raw: { uri },
   })));
   const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher });
-  // The change ranking drops entries that aren't changes, and a script-settings patch right after
-  // a deployment, by these rules, so the replayed entries must fall on the same side of each as
-  // the recorded ones.
-  const sides = (uri) => [NOT_A_CHANGE, SCRIPT_SETTINGS].map((rule) => rule.test(auditPath(uri)));
-  assert.deepEqual(fixture.audit.map((entry) => sides(entry.raw.uri)), uris.map(sides));
+  // The change ranking drops entries that aren't changes by this rule, so the replayed entries
+  // must fall on the same side of it as the recorded ones.
+  const dropped = (uri) => NOT_A_CHANGE.test(auditPath(uri));
+  assert.deepEqual(fixture.audit.map((entry) => dropped(entry.raw.uri)), uris.map(dropped));
   assert.deepEqual(fixture.audit.map((entry) => entry.raw.uri), [
     "/workers/scripts/acme-checkout",
     "/workers/scripts/acme-checkout",
@@ -267,10 +267,41 @@ test("keeps a recorded audit entry's script upload, deployment, version, tail or
     "/workers/scripts/acme-checkout/settings",
     "/workers/scripts/acme-checkout/tails",
     "/workers/scripts/acme-checkout/tails",
-    "/workers/scripts/acme-checkout/script-settings",
     "/workers/scripts/acme-checkout/settings",
   ]);
   assert.ok(!JSON.stringify(fixture.audit).includes(bad));
+});
+
+test("leaves out the script-settings patch of any deploy, recorded or not, and keeps one on its own", async () => {
+  const settings = `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}/workers/scripts/acme-checkout/script-settings`;
+  const patch = (time, uri = settings) => ({
+    action: { time, type: "update", result: "success", description: "Patch Worker Script Settings" },
+    resource: { product: "workers", type: "script", id: "acme-checkout" },
+    ...(uri ? { raw: { uri } } : {}),
+  });
+  const live = [
+    patch("2026-01-05T10:12:00.000Z"), // on its own
+    patch("2026-01-05T10:02:05.000Z"), // the rollback's deploy, which the fixture replaces with its own
+    patch("2026-01-05T10:00:04.000Z"), // the bad deploy's
+    patch("2026-01-05T10:00:09.000Z", null), // the bad deploy's, without a uri
+    patch("2026-01-05T09:30:00.000Z", null), // on its own, without a uri
+    patch("2026-01-05T08:01:30.000Z"), // a rehearsal's deploy, which the fixture leaves out
+    patch("2026-01-05T08:02:01.000Z"), // on its own, just after the rehearsal's window
+  ];
+  // A rehearsal of the fault earlier the same day: broken at 08:00, fixed at 08:30.
+  const earlier = [[bad, "2026-01-05T08:00:00.000Z"], [good, "2026-01-05T08:30:00.000Z"]];
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live, earlier) });
+  // Only the bad deploy and the good one before it are recorded, so the recorder, which sees every
+  // deployment, decides which patches belong to a deploy.
+  assert.equal(fixture.deployments.length, 2);
+  assert.deepEqual(fixture.audit.map(({ offsetMin, raw }) => [offsetMin, raw?.uri]), [
+    [12, "/workers/scripts/acme-checkout/settings"],
+    [-30, undefined],
+    [-118, "/workers/scripts/acme-checkout/settings"],
+  ]);
+  // A patch kept is an ordinary settings change, which the replay can't fold into a deployment its
+  // whole-minute times put within 2 minutes before it.
+  assert.ok(fixture.audit.every(({ action, raw }) => !action.description && !SCRIPT_SETTINGS.test(auditPath(raw?.uri))));
 });
 
 test("keeps a tail session's description, and no other, so the replay drops it too", async () => {
