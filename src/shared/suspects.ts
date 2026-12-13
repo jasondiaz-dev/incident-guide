@@ -4,7 +4,7 @@
  * that a change was the cause. Shared by the Worker, which changes the record, and the web app,
  * which lists them. See "Recent changes" in docs/DESIGN.md.
  */
-import type { Incident, SuspectedChange, SuspectStatus } from "./incident";
+import type { Incident, SuspectConfidence, SuspectedChange, SuspectStatus } from "./incident";
 import { displayName } from "./roles";
 
 /** Entries the record keeps; past this, changes a later scan no longer found are dropped. */
@@ -34,6 +34,55 @@ export const STATUS_LABELS: Record<SuspectStatus, string> = {
   confirmed: "Confirmed cause",
   ruled_out: "Ruled out",
 };
+
+export const CONFIDENCE_LABELS: Record<SuspectConfidence, string> = {
+  high: "High confidence",
+  medium: "Medium confidence",
+  low: "Low confidence",
+};
+
+export type LeadDetails = { confidence?: SuspectConfidence; evidence?: string; commitUrl?: string; suggestedFix?: string };
+
+/**
+ * What a lead shows beyond its title (#63). The level and evidence belong to a current lead (still
+ * suspected, not outdated); a person's decision replaces them. A fix shows on a confirmed lead
+ * whatever its level, on a current one only at High or Medium, and never on a ruled-out or
+ * outdated one. The commit link is left out when it is the title's own link, and only https shows.
+ */
+export function leadDetails(change: SuspectedChange): LeadDetails {
+  const current = change.status === "suspected" && !change.outdated;
+  const details: LeadDetails = {};
+  if (current && change.confidence) details.confidence = change.confidence;
+  if (current && change.confidence && change.evidence) details.evidence = change.evidence;
+  const link = change.commitUrl && change.commitUrl !== change.url ? httpsUrl(change.commitUrl) : undefined;
+  if (link) details.commitUrl = link;
+  const fixShown = change.status === "confirmed" || (current && (change.confidence === "high" || change.confidence === "medium"));
+  if (fixShown && change.suggestedFix) details.suggestedFix = change.suggestedFix;
+  return details;
+}
+
+/** The badge's words: "Earlier check", the level for a current lead that has one, else the status. */
+export function suspectBadge(change: SuspectedChange): string {
+  if (change.status === "suspected" && change.outdated) return "Earlier check";
+  const { confidence } = leadDetails(change);
+  return confidence ? CONFIDENCE_LABELS[confidence] : STATUS_LABELS[change.status];
+}
+
+/** "High confidence: <evidence>", the bare label, or "" for a lead with no level to show. */
+export function confidenceText(change: SuspectedChange): string {
+  const { confidence, evidence } = leadDetails(change);
+  if (!confidence) return "";
+  return evidence ? `${CONFIDENCE_LABELS[confidence]}: ${evidence}` : CONFIDENCE_LABELS[confidence];
+}
+
+/** What a commit link is called: "GitHub PR #48", "GitHub commit 9c4e7b2" or "GitHub link". */
+export function commitLinkText(url: string): string {
+  const pr = /\/pull\/(\d+)(?:[/?#]|$)/.exec(url);
+  if (pr) return `GitHub PR #${pr[1]}`;
+  const commit = /\/commit\/([0-9a-f]{7,40})(?:[/?#]|$)/i.exec(url);
+  if (commit) return `GitHub commit ${commit[1]!.slice(0, 7).toLowerCase()}`;
+  return "GitHub link";
+}
 
 /** A change's url and the other urls it goes by (aliases). */
 export function suspectUrls(change: Pick<SuspectedChange, "url" | "aliases">): string[] {

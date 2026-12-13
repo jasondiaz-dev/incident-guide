@@ -3,13 +3,17 @@ import { blankIncident, type Incident, type SuspectedChange } from "./incident";
 import {
   changeLanded,
   changeTiming,
+  commitLinkText,
+  confidenceText,
   decidedAfter,
   decideSuspect,
   escapeMarkdown,
   findSuspect,
+  leadDetails,
   MAX_SUSPECTS,
   mergeSuspects,
   orderForDisplay,
+  suspectBadge,
 } from "./suspects";
 
 const AT = "2026-12-05T10:05:00.000Z";
@@ -328,5 +332,27 @@ describe("orderForDisplay", () => {
 describe("escapeMarkdown", () => {
   it("escapes the characters that would break a link or format text", () => {
     expect(escapeMarkdown("Fix [x](y) *now* `a_b` <c> | \\")).toBe("Fix \\[x\\]\\(y\\) \\*now\\* \\`a\\_b\\` \\<c\\> \\| \\\\");
+  });
+});
+
+describe("what a lead shows (#63)", () => {
+  const high = change("deploy 7f3a9c1", { source: "cloudflare", kind: "deploy", url: "https://dash.cloudflare.com/0123/deployments#d42", confidence: "high", evidence: "deployed in the onset minute", commitUrl: "https://github.com/acme/checkout/commit/9c4e7b2", suggestedFix: "Revert commit 9c4e7b2" });
+  const { commitUrl, suggestedFix } = high;
+  const low = { ...high, confidence: "low" as const };
+  it("gives an undecided lead its level, evidence, link and fix", () => {
+    expect([suspectBadge(high), confidenceText(high)]).toEqual(["High confidence", "High confidence: deployed in the onset minute"]);
+    expect(leadDetails(high)).toEqual({ confidence: "high", evidence: "deployed in the onset minute", commitUrl, suggestedFix });
+    expect([commitUrl!, pr48.url].map(commitLinkText)).toEqual(["GitHub commit 9c4e7b2", "GitHub PR #48"]);
+  });
+  it("shows a fix on High, Medium and confirmed leads only; a decision replaces the level", () => { // Review Focus 2
+    expect(leadDetails(low)).toEqual({ confidence: "low", evidence: high.evidence, commitUrl });
+    for (const lead of [high, low]) expect(leadDetails({ ...lead, status: "confirmed" })).toEqual({ commitUrl, suggestedFix });
+    expect([suspectBadge({ ...high, status: "confirmed" }), suspectBadge({ ...high, outdated: true })]).toEqual(["Confirmed cause", "Earlier check"]);
+    expect(leadDetails({ ...high, status: "ruled_out" })).toEqual({ commitUrl });
+    expect(leadDetails({ ...high, outdated: true })).toEqual({ commitUrl });
+  });
+  it("keeps Worth a look on a lead from before the levels, and doesn't repeat the title's link", () => {
+    expect(suspectBadge(pr48)).toBe("Worth a look");
+    expect(leadDetails({ ...pr48, commitUrl: pr48.url })).toEqual({});
   });
 });
