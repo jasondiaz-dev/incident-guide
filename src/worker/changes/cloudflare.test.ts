@@ -13,6 +13,9 @@ import type {
   WorkerVersion,
 } from "../signals/types";
 import { auditCandidates, cloudflareChanges, deploymentCandidates, isRollback } from "./cloudflare";
+import { commitUrlOf, suggestedFixOf } from "./confidence";
+import { linkWorkerDeploys } from "./score";
+import type { ChangeCandidate } from "./types";
 
 const worker = "acme-checkout";
 const script = `/workers/scripts/${worker}`;
@@ -167,17 +170,79 @@ describe("Cloudflare deployment candidates", () => {
 
   it("names the version live before a deployment, for a rollback (#63)", () => {
     const tagged = { ...version(good, 41), annotations: { "workers/tag": "5322486" } };
-    const [first, second, back] = deploymentCandidates([deploy("stable", 1, good), deploy("bad-deploy", 2, bad), deploy("rollback", 3, good)], [tagged, version(bad, 42)], context);
+    const [first, second] = deploymentCandidates([deploy("stable", 1, good), deploy("bad-deploy", 2, bad)], [tagged, version(bad, 42)], context);
     expect(first).not.toHaveProperty("rollbackTo");
     expect(second?.rollbackTo).toEqual({ worker, versionId: good, sha: "5322486" });
+    // Once a later deployment rolled it back, there is nothing left to roll back.
+    const [, rolledBack, back] = deploymentCandidates([deploy("stable", 1, good), deploy("bad-deploy", 2, bad), deploy("rollback", 3, good)], [tagged, version(bad, 42)], context);
+    expect(rolledBack).not.toHaveProperty("rollbackTo");
     expect(back).toMatchObject({ ref: "rollback 41a0000" }); // Review Focus 5
     expect(back).not.toHaveProperty("rollbackTo");
     expect(deploymentCandidates([deploy("stable", 1, good), deploy("again", 2, good)], [version(good, 41)], context)[1]).not.toHaveProperty("rollbackTo");
     const gradual = deploy("gradual", 2, bad, 10);
     gradual.versions.unshift({ version_id: good, percentage: 90 });
-    const [, split, after] = deploymentCandidates([deploy("stable", 1, good), gradual, deploy("third", 3, third)], [version(good, 41), version(bad, 42), version(third, 43)], context);
-    expect(split?.rollbackTo).toEqual({ worker, versionId: good });
+    const versions = [version(good, 41), version(bad, 42), version(third, 43)];
+    // A gradual deployment still the newest, or promoted to all traffic, can be rolled back; one a later version replaced can't.
+    expect(deploymentCandidates([deploy("stable", 1, good), gradual], versions, context)[1]?.rollbackTo).toEqual({ worker, versionId: good });
+    const [, promoted, all] = deploymentCandidates([deploy("stable", 1, good), gradual, deploy("promote", 3, bad)], versions, context);
+    expect(promoted?.rollbackTo).toEqual({ worker, versionId: good });
+    expect(all).not.toHaveProperty("rollbackTo");
+    const [, replaced, after] = deploymentCandidates([deploy("stable", 1, good), gradual, deploy("third", 3, third)], versions, context);
+    expect(replaced).not.toHaveProperty("rollbackTo");
     expect(after).not.toHaveProperty("rollbackTo");
+  });
+
+  it("suggests only the revert once a later deployment rolled the bad one back or replaced it (#63)", async () => {
+    const tagged = (id: string, number: number, sha: string, minute: number): WorkerVersion => ({
+      ...version(id, number),
+      metadata: { created_on: iso(minute), source: "wrangler" },
+      annotations: { "workers/tag": sha, "workers/message": `version ${number}` },
+    });
+    const versions = [tagged(good, 41, "5322486", -90), tagged(bad, 42, "ff79b37", 2), tagged(third, 43, "a1b2c3d", 7)];
+    const pr: ChangeCandidate = {
+      repo: "acme/checkout", kind: "pr", ref: "PR #48", prNumber: 48, sha: "ff79b37", title: "Lower the timeout", description: "",
+      url: "https://github.com/acme/checkout/pull/48", at: iso(1), files: null,
+    };
+    const scope = { repo: "acme/checkout", shared: false };
+    const read = async (later: Deployment[]) => {
+      const all = [deploy("stable", -60, good), deploy("bad-deploy", 3, bad), ...later];
+      const { client } = fakeClient((path, query) => {
+        if (path === `${script}/deployments`) {
+          return envelope({ deployments: all.filter(({ created_on }) =>
+            (query.since === undefined || created_on >= String(query.since)) && created_on <= String(query.until)) });
+        }
+        if (path === `${script}/versions`) return envelope({ items: versions });
+        if (path === "/logs/audit") return envelope([]);
+        throw new Error(`Unexpected GET ${path}`);
+      });
+      const { candidates } = await cloudflareChanges(client, { worker, service: "checkout" }, links).list(worker, since, Date.parse(iso(15)));
+      const lead = candidates.find(({ ref }) => ref === "deploy 7f3a9c1")!;
+      const commitUrl = commitUrlOf(lead, ["acme/checkout"]);
+      // The same deployment folded into its PR.
+      const folded = linkWorkerDeploys([pr], candidates).find(({ ref }) => ref === "PR #48")!;
+      return {
+        candidates,
+        lead,
+        commitUrl,
+        fix: suggestedFixOf(lead, { scope, commitUrl }),
+        foldedFix: suggestedFixOf(folded, { scope, commitUrl: commitUrlOf(folded, ["acme/checkout"]) }),
+      };
+    };
+    const back = "Roll back acme-checkout to version 41a0000 (5322486), the one live before this deploy";
+
+    const live = await read([]);
+    expect(live.lead.rollbackTo).toEqual({ worker, versionId: good, sha: "5322486" });
+    expect(live).toMatchObject({ fix: `${back}; then revert commit ff79b37`, foldedFix: `${back}; then revert PR #48` });
+
+    for (const later of [deploy("rollback", 8, good), deploy("fix-forward", 8, third)]) {
+      const after = await read([later]);
+      expect(after.lead).not.toHaveProperty("rollbackTo");
+      expect(after).toMatchObject({ commitUrl: "https://github.com/acme/checkout/commit/ff79b37", fix: "Revert commit ff79b37", foldedFix: "Revert PR #48" });
+    }
+    // The rollback's own lead doesn't link the restored, known-good commit.
+    const rolledBack = (await read([deploy("rollback", 8, good)])).candidates.find(({ ref }) => ref === "rollback 41a0000")!;
+    expect(rolledBack).toMatchObject({ sha: "5322486" });
+    expect(commitUrlOf(rolledBack, ["acme/checkout"])).toBeUndefined();
   });
 
   it("uses a short ID for missing version details and removes emails from every candidate field", () => {

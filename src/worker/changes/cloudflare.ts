@@ -274,8 +274,9 @@ export function deploymentCandidates(
     // A rollback puts an older version back, so it shares that version with the deployment that
     // first shipped it: its ref says what it was, so people can name either one in chat.
     const rollback = previous !== undefined && rolledBack(previous, deployment, byId);
-    // Rolling a rollback "back" would put the newer version it replaced live again.
-    const rollbackTo = rollback ? undefined : versionLiveBefore(previous, id, byId, worker);
+    // Rolling a rollback "back" would put the newer version it replaced live again, and a
+    // deployment a later one already rolled back or replaced has nothing left to roll back.
+    const rollbackTo = rollback || !stillLive(deployment, id, ordered.at(-1)) ? undefined : versionLiveBefore(previous, id, byId, worker);
     const title = rollback
       ? `Rolled back ${worker} to version ${number}`
       : `Deployed version ${number ?? short} of ${worker}${traffic}${message ? `: ${cap(message)}` : ""}`;
@@ -314,6 +315,16 @@ function versionLiveBefore(
   if (!previous || !live || live.percentage !== 100 || !safeId(live.version_id) || live.version_id === selectedId) return undefined;
   const { sha } = annotations(previous, byId.get(live.version_id));
   return { worker, versionId: live.version_id, ...(sha ? { sha: sha.toLowerCase() } : {}) };
+}
+
+/**
+ * The deployment's version is still what runs (#63): the deployment is the newest read, or the
+ * newest puts that version alone at 100% (a promotion, or a rollback to it). Deployments after the
+ * window's end aren't read, so a later rollback or fix isn't seen.
+ */
+function stillLive(deployment: Deployment, versionId: string, newest: Deployment | undefined): boolean {
+  const only = newest?.versions?.length === 1 ? newest.versions[0] : undefined;
+  return newest === deployment || (only?.version_id === versionId && only.percentage === 100);
 }
 
 function orderedDeployments(deployments: readonly Deployment[]): Deployment[] {
