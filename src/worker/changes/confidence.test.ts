@@ -103,6 +103,13 @@ it("suggests a rollback, a revert, or both (#63)", () => {
   expect(fix(deploy(2, { ref: "PR #50", prNumber: 50, files: ["services/cart/a.ts"], ...to41 }), { scope: PATHED })).toBe(BACK);
   for (const none of [change("config", 1, { origin: "cloudflare" }), change("release", 5, { ref: "v1.8.0" }), deploy(2, cf)]) expect(fix(none)).toBeUndefined();
   expect(fix(deploy(2, { ...cf, ref: "rollback 41a0000", title: "Rolled back acme-checkout to version 41" }), { commitUrl: LINK })).toBeUndefined();
+  // A version tagged with the full $GITHUB_SHA is named by its first 7 characters, like the revert.
+  const fullTag = { worker: "acme-checkout", versionId: "54528b2c-0000-4000-8000-000000000040", sha: "5322486f0e1d2c3b4a5968778695a4b3c2d1e0f9" };
+  expect(fix(deploy(2, { ...cf, rollbackTo: fullTag }), { commitUrl: LINK }))
+    .toBe("Roll back acme-checkout to version 54528b2 (5322486), the one live before this deploy; then revert commit 9c4e7b2");
+  // A run of digits ("Release 20261213") is never taken for a commit to revert.
+  expect(fix(deploy(2, { ...cf, sha: "20261213" }), { commitUrl: LINK })).toBeUndefined();
+  expect(fix(deploy(2, { ...cf, sha: "20261213", ...to41 }), { commitUrl: LINK })).toBe(BACK);
 });
 it("links a commit only when the repository is certain (#63)", () => {
   const unfolded = deploy(2, { ...cf, url: "https://dash.cloudflare.com/0123/workers/services/view/acme-checkout/production/deployments#d42" });
@@ -110,4 +117,8 @@ it("links a commit only when the repository is certain (#63)", () => {
   expect(commitUrlOf(unfolded, ["acme/checkout"])).toBe(LINK);
   for (const repos of [["acme/checkout", "acme/platform"], []]) expect(commitUrlOf(unfolded, repos)).toBeUndefined();
   expect(commitUrlOf({ ...unfolded, simulated: true }, ["acme/checkout"])).toBeUndefined();
+  // A rollback's SHA is the restored, known-good commit's: it isn't the lead's.
+  expect(commitUrlOf({ ...unfolded, ref: "rollback 41a0000", title: "Rolled back acme-checkout to version 41" }, ["acme/checkout"])).toBeUndefined();
+  // Nor is a run of digits from a deploy message ("Release 20261213").
+  expect(commitUrlOf({ ...unfolded, sha: "20261213" }, ["acme/checkout"])).toBeUndefined();
 });

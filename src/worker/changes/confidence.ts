@@ -105,13 +105,24 @@ export function confidenceOf(change: ChangeCandidate, context: ConfidenceContext
 
 const GITHUB_LEAD_URL = /^https:\/\/github\.com\/[^/]+\/[^/]+\/(pull\/\d+|commit\/[0-9a-f]{7,40})$/i;
 const REVERTABLE_REF = /^(PR #\d+|commit [0-9a-f]{7,40})$/;
+/** A run of digits a deploy message gave ("Release 20261213"): never taken for a commit. */
+const DIGITS = /^\d+$/;
+
+/**
+ * The deploy's own commit: not a rollback's (that is the restored, known-good one), nor a run of
+ * digits from a deploy message.
+ */
+function deployedSha(change: ChangeCandidate): string | undefined {
+  return change.kind === "deploy" && change.origin === "cloudflare" && !isRollbackChange(change) && change.sha && !DIGITS.test(change.sha)
+    ? change.sha
+    : undefined;
+}
 
 /** The lead's GitHub link: its own, or a commit link for a Cloudflare deploy when exactly one repository is mapped. */
 export function commitUrlOf(change: ChangeCandidate, linkRepos: readonly string[]): string | undefined {
   if (GITHUB_LEAD_URL.test(change.url)) return change.url;
-  if (change.kind === "deploy" && change.origin === "cloudflare" && change.sha && !change.simulated && linkRepos.length === 1) {
-    return `https://github.com/${linkRepos[0]}/commit/${change.sha}`;
-  }
+  const sha = deployedSha(change);
+  if (sha && !change.simulated && linkRepos.length === 1) return `https://github.com/${linkRepos[0]}/commit/${sha}`;
   return undefined;
 }
 
@@ -120,15 +131,16 @@ export function suggestedFixOf(change: ChangeCandidate, context: { scope?: RepoS
   const { rollbackTo } = change;
   const rollback =
     rollbackTo && change.workerVersion
-      ? `Roll back ${rollbackTo.worker} to version ${rollbackTo.versionId.slice(0, 7)}${rollbackTo.sha ? ` (${rollbackTo.sha})` : ""}, the one live before this deploy`
+      ? `Roll back ${rollbackTo.worker} to version ${rollbackTo.versionId.slice(0, 7)}${rollbackTo.sha ? ` (${rollbackTo.sha.slice(0, 7)})` : ""}, the one live before this deploy`
       : undefined;
   let target: string | undefined;
   if (change.origin !== "cloudflare") {
     const ruledOut =
       contentFactor(change.files, change.filesIncomplete === true) === DOCS_FACTOR || scopeFactor(change, context.scope) === OUTSIDE_PATH_FACTOR;
     if (REVERTABLE_REF.test(change.ref) && !ruledOut) target = change.ref;
-  } else if (change.kind === "deploy" && !isRollbackChange(change) && change.sha && context.commitUrl) {
-    target = `commit ${change.sha.slice(0, 7)}`;
+  } else {
+    const sha = deployedSha(change);
+    if (sha && context.commitUrl) target = `commit ${sha.slice(0, 7)}`;
   }
   if (rollback && target) return `${rollback}; then revert ${target}`;
   return rollback ?? (target && `Revert ${target}`);
