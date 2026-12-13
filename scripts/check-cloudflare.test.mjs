@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkCloudflareAccess, cloudflareReads, parseWorkers } from "./check-cloudflare.mjs";
 import { recordFixture } from "./record-cloudflare.mjs";
+import { NOT_A_CHANGE, SCRIPT_SETTINGS, auditPath, notAChange, shortIds } from "../src/worker/changes/audit-rules.mjs";
 
 const env = {
   CLOUDFLARE_READ_TOKEN: "fake-token-for-tests-only".padEnd(40, "_"),
@@ -44,7 +45,7 @@ test("falls back to user token verification and reduced analytics, and reports m
     if (url.pathname.endsWith("/telemetry/keys")) {
       assert.equal(init.method, "POST");
       const { keyNeedle } = JSON.parse(init.body);
-      return v4(keyNeedle.value.endsWith(".path") ? [{ key: keyNeedle.value }] : []);
+      return v4(keyNeedle.value.endsWith(".url") ? [{ key: keyNeedle.value }] : []);
     }
     if (url.pathname.endsWith("/telemetry/values")) {
       const { key } = JSON.parse(init.body);
@@ -75,6 +76,9 @@ test("falls back to user token verification and reduced analytics, and reports m
   assert.ok(result.lines.every(({ ok, optional }) => ok || optional));
   assert.ok(result.lines.some(({ ok, text }) => !ok && text.includes("refused datetimeMinute")));
   assert.ok(result.lines.some(({ ok, text }) => !ok && text.includes("scriptVersion.id")));
+  // The Guide groups paths by the request URL, so that is the key looked up.
+  assert.ok(result.lines.some(({ ok, text }) => ok && text.includes("$workers.event.request.url: found.")));
+  assert.ok(!result.lines.some(({ text }) => text.includes("$workers.event.request.path")));
   // The query the Guide sends ran dry, and the account's event types and outcomes are shown.
   assert.ok(result.lines.some(({ ok, text }) => ok && text.includes("ran dry (run.dry is true)")));
   assert.ok(result.lines.some(({ ok, text }) => ok && text.includes("$metadata.type: cf-worker-event found.")));
@@ -128,7 +132,7 @@ test("check:cloudflare passes when only optional fields and Logs keys are missin
   assert.equal(run.status, 0, run.output);
   assert.match(run.output, /ok +Analytics limits: maxDuration 60, maxPageSize 5000, notOlderThan 100\./);
   assert.match(run.output, /skip .*refused datetimeMinute/);
-  assert.match(run.output, /skip .*\$workers\.event\.request\.path/);
+  assert.match(run.output, /skip .*\$workers\.event\.request\.url/);
   assert.doesNotMatch(run.output, /^FIX/m);
   assert.ok(!run.output.includes(env.CLOUDFLARE_READ_TOKEN));
 });
@@ -165,6 +169,55 @@ test("reports a FIX when the audit log refuses the view filter or still returns 
   assert.deepEqual(await fixes(() => v4([{ id: "a", action: { type: "update" } }])), []);
 });
 
+// An account whose Workers Logs answer the Guide's path and status queries with these rows.
+async function pathLines(paths, statuses) {
+  const result = await checkCloudflareAccess(env, {
+    fetcher: async (url, init) => {
+      const { pathname } = url;
+      if (pathname.endsWith("/tokens/verify")) return v4({ status: "active" });
+      if (pathname.endsWith("/graphql")) return graphql({ workersInvocationsAdaptive: [], byStatus: [] });
+      if (pathname.endsWith("/deployments")) return v4({ deployments: [] });
+      if (pathname.endsWith("/versions")) return v4({ items: [] });
+      if (pathname.endsWith("/telemetry/query")) {
+        const body = JSON.parse(init.body);
+        assert.equal(body.dry, true);
+        const rows = { "incident-guide-paths": paths, "incident-guide-statuses": statuses }[body.queryId];
+        if (rows) return v4({ run: { id: "run", dry: true }, calculations: [{ calculation: "count", alias: "requests", aggregates: rows }] });
+        return v4({ run: { id: "run", dry: true }, events: { events: [] } });
+      }
+      return v4([]);
+    },
+  });
+  return result.lines.filter(({ text }) => text.startsWith("acme-checkout Logs paths:"));
+}
+
+test("runs the Guide's path query and says when it groups none of the requests Workers Logs counted", async () => {
+  const status = (count, value) => ({ count, groups: [
+    { key: "$workers.event.response.status", value }, { key: "$workers.outcome", value: value ? "ok" : "exception" },
+  ] });
+  // Live on acme-checkout: the Logs counted 550 requests, and grouping by the path returned none.
+  assert.deepEqual(await pathLines([], [status(540, 200), status(10, 0)]), [{
+    ok: false,
+    optional: true,
+    text: "acme-checkout Logs paths: the Guide's query returned no URL groups, though Workers Logs counted 550 requests in the last hour. Findings will say request paths are unavailable.",
+  }]);
+  const byUrl = (count, path) => ({ count, groups: [
+    { key: "$workers.event.request.url", value: `https://acme-checkout.internal${path}` },
+    { key: "$workers.event.response.status", value: 200 },
+    { key: "$workers.outcome", value: "ok" },
+  ] });
+  assert.deepEqual(await pathLines([byUrl(352, "/checkout"), byUrl(198, "/cart?id=1")], [status(550, 200)]), [{
+    ok: true,
+    optional: true,
+    text: "acme-checkout Logs paths: the Guide's query found 550 requests in 2 URL groups in the last hour.",
+  }]);
+  assert.deepEqual(await pathLines([], []), [{
+    ok: false,
+    optional: true,
+    text: "acme-checkout Logs paths: no invocation logs in the last hour, so the path query is unconfirmed.",
+  }]);
+});
+
 test("does not send a mutation or an unlisted request", async () => {
   const reads = cloudflareReads(env, () => assert.fail("Unexpected fetch"));
   assert.ok(reads.graphql("mutation ChangeSettings { viewer }").problem);
@@ -180,11 +233,14 @@ const fault = "2026-01-05T10:00:00.000Z";
 const rollback = "2026-01-05T10:02:00.000Z";
 const recordAt = Date.parse(rollback) + 20 * 60_000;
 
-// A Cloudflare account during a recorded #20 run, with these audit entries.
-function recordingFetcher(audit) {
+// A Cloudflare account during a recorded #20 run, with these audit entries (and these deployments
+// before the good one at 09:00, such as a rehearsal earlier that day). logs: false returns no
+// Workers Logs rows.
+function recordingFetcher(audit, { earlier = [], logs = true } = {}) {
   const deploy = (version_id, created_on) => ({ created_on, versions: [{ version_id, percentage: 100 }] });
   return async (url, { body }) => {
     if (url.pathname.endsWith("/deployments")) return v4({ deployments: [
+      ...earlier.map(([version_id, created_on]) => deploy(version_id, created_on)),
       deploy(good, "2026-01-05T09:00:00.000Z"), deploy(bad, fault), deploy(good, rollback),
     ] });
     if (url.pathname.endsWith("/versions")) return v4({ items: [
@@ -199,15 +255,20 @@ function recordingFetcher(audit) {
     if (url.pathname.endsWith("/audit")) return v4(audit);
     assert.ok(url.pathname.endsWith("/telemetry/query"));
     const query = JSON.parse(body);
+    // Requests through a service binding: the URL is set, the request path isn't.
     if (query.view === "events") return v4({ events: { events: [{
       $metadata: { error: "TypeError: owner@example.test at 198.51.100.1" },
-      $workers: { scriptVersion: { id: bad }, event: { request: { path: "/checkout/12345?secret=1" } } },
+      $workers: { scriptVersion: { id: bad }, event: { request: { url: "https://acme-checkout.internal/checkout/12345?secret=1" } } },
     }] } });
-    return v4({ calculations: [{ series: [{ time: query.timeframe.from, data: [{ value: 7, groups: [
-      { key: "$workers.event.request.path", value: "/checkout" },
-      { key: "$workers.event.response.status", value: 500 },
-      { key: "$workers.outcome", value: "exception" },
-    ] }] }] }] });
+    const values = {
+      "$workers.event.request.url": "https://acme-checkout.internal/checkout?cart=1",
+      "$workers.event.response.status": 500,
+      "$workers.outcome": "exception",
+    };
+    // As Workers Logs do, an event without a group-by key is left out.
+    const asked = query.parameters.groupBys.map(({ value }) => value);
+    const data = logs && asked.every((key) => key in values) ? [{ value: 7, groups: asked.map((key) => ({ key, value: values[key] })) }] : [];
+    return v4({ calculations: [{ series: [{ time: query.timeframe.from, data }] }] });
   };
 }
 
@@ -227,12 +288,20 @@ test("records minute segments with scrubbed exception and audit metadata", async
   assert.equal(fixture.exceptions[0].$workers.event.request.path, "/checkout/[redacted]");
   const json = JSON.stringify(fixture);
   for (const value of [good, bad, env.CLOUDFLARE_READ_TOKEN, env.CLOUDFLARE_READ_ACCOUNT_ID,
-    "owner@example.test", "198.51.100.1", "private-name", "private-ray", "secret=1"]) {
-    assert.ok(!json.includes(value));
+    "owner@example.test", "198.51.100.1", "private-name", "private-ray", "secret=1", "cart=1", "acme-checkout.internal"]) {
+    assert.ok(!json.includes(value), value);
   }
 });
 
-test("keeps a recorded audit entry's script upload, deployment, version or settings kind", async () => {
+test("refuses to record when Workers Logs return no request groups while Analytics count requests", async () => {
+  // A fixture without Logs rows would replay with no paths and no HTTP statuses.
+  await assert.rejects(
+    recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher([], { logs: false }) }),
+    /Workers Logs returned no request groups/,
+  );
+});
+
+test("keeps a recorded audit entry's script upload, deployment, version or tail kind", async () => {
   const account = `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}`;
   const uris = [
     `${account}/workers/scripts/acme-checkout`,
@@ -241,6 +310,9 @@ test("keeps a recorded audit entry's script upload, deployment, version or setti
     `${account}/workers/scripts/acme-checkout/versions/${bad}`,
     `${account}/workers/scripts/acme-checkout/secrets`,
     `${account}/workers/scripts/acme-checkout/content/v2`,
+    `${account}/workers/scripts/acme-checkout/tails`,
+    `${account}/workers/scripts/acme-checkout/tails/${bad}`,
+    `${account}/workers/scripts/acme-checkout/settings`,
   ];
   const fetcher = recordingFetcher(uris.map((uri) => ({
     action: { time: fault, type: "update", result: "success" },
@@ -248,10 +320,10 @@ test("keeps a recorded audit entry's script upload, deployment, version or setti
     raw: { uri },
   })));
   const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher });
-  // The change ranking drops script uploads, deployments and versions by this rule (plan 1.5), so
-  // the replayed entries must fall on the same side of it as the recorded ones.
-  const upload = (uri) => /\/workers\/scripts\/[^/]+(\/content|\/deployments|\/versions(\/[^/]+)?)?$/.test(uri.split("?")[0]);
-  assert.deepEqual(fixture.audit.map((entry) => upload(entry.raw.uri)), uris.map(upload));
+  // The change ranking drops entries that aren't changes by this rule, so the replayed entries
+  // must fall on the same side of it as the recorded ones.
+  const dropped = (uri) => NOT_A_CHANGE.test(auditPath(uri));
+  assert.deepEqual(fixture.audit.map((entry) => dropped(entry.raw.uri)), uris.map(dropped));
   assert.deepEqual(fixture.audit.map((entry) => entry.raw.uri), [
     "/workers/scripts/acme-checkout",
     "/workers/scripts/acme-checkout",
@@ -259,6 +331,66 @@ test("keeps a recorded audit entry's script upload, deployment, version or setti
     "/workers/scripts/acme-checkout/versions",
     "/workers/scripts/acme-checkout/settings",
     "/workers/scripts/acme-checkout/settings",
+    "/workers/scripts/acme-checkout/tails",
+    "/workers/scripts/acme-checkout/tails",
+    "/workers/scripts/acme-checkout/settings",
   ]);
   assert.ok(!JSON.stringify(fixture.audit).includes(bad));
+});
+
+test("leaves out the script-settings patch of any deploy, recorded or not, and keeps one on its own", async () => {
+  const settings = `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}/workers/scripts/acme-checkout/script-settings`;
+  const patch = (time, uri = settings) => ({
+    action: { time, type: "update", result: "success", description: "Patch Worker Script Settings" },
+    resource: { product: "workers", type: "script", id: "acme-checkout" },
+    ...(uri ? { raw: { uri } } : {}),
+  });
+  const live = [
+    patch("2026-01-05T10:12:00.000Z"), // on its own
+    patch("2026-01-05T10:02:05.000Z"), // the rollback's deploy, which the fixture replaces with its own
+    patch("2026-01-05T10:00:04.000Z"), // the bad deploy's
+    patch("2026-01-05T10:00:09.000Z", null), // the bad deploy's, without a uri
+    patch("2026-01-05T09:30:00.000Z", null), // on its own, without a uri
+    patch("2026-01-05T08:01:30.000Z"), // a rehearsal's deploy, which the fixture leaves out
+    patch("2026-01-05T08:02:01.000Z"), // on its own, just after the rehearsal's window
+  ];
+  // A rehearsal of the fault earlier the same day: broken at 08:00, fixed at 08:30.
+  const earlier = [[bad, "2026-01-05T08:00:00.000Z"], [good, "2026-01-05T08:30:00.000Z"]];
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live, { earlier }) });
+  // Only the bad deploy and the good one before it are recorded, so the recorder, which sees every
+  // deployment, decides which patches belong to a deploy.
+  assert.equal(fixture.deployments.length, 2);
+  assert.deepEqual(fixture.audit.map(({ offsetMin, raw }) => [offsetMin, raw?.uri]), [
+    [12, "/workers/scripts/acme-checkout/settings"],
+    [-30, undefined],
+    [-118, "/workers/scripts/acme-checkout/settings"],
+  ]);
+  // A patch kept is an ordinary settings change, which the replay can't fold into a deployment its
+  // whole-minute times put within 2 minutes before it.
+  assert.ok(fixture.audit.every(({ action, raw }) => !action.description && !SCRIPT_SETTINGS.test(auditPath(raw?.uri))));
+});
+
+test("keeps a tail session's description, and no other, so the replay drops it too", async () => {
+  const live = ["Start Worker Tail", "Stop Worker Tail", "Updated by owner@example.test"].map((description) => ({
+    action: { time: fault, type: "create", result: "success", description },
+    resource: {},
+  }));
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
+  assert.deepEqual(fixture.audit.map(notAChange), [true, true, false]);
+  assert.deepEqual(fixture.audit.map(({ action }) => action.description), ["Start Worker Tail", "Stop Worker Tail", undefined]);
+  assert.ok(!JSON.stringify(fixture.audit).includes("owner@example.test"));
+});
+
+test("gives each recorded audit entry an id with its own ending, so each gets its own short ref", async () => {
+  const uri = `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}/workers/scripts/acme-checkout/settings`;
+  const fetcher = recordingFetcher(Array.from({ length: 12 }, () => ({
+    action: { time: fault, type: "update", result: "success" },
+    resource: {},
+    raw: { uri },
+  })));
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher });
+  const refs = shortIds(fixture.audit.map(({ id }) => id));
+  assert.equal(new Set(refs).size, 12);
+  // The ranking names an audit entry by the end of its id; lengthening is only for collisions.
+  assert.ok(refs.every((ref) => ref.length === 7), refs.join(", "));
 });

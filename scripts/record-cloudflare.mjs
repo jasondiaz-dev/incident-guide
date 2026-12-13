@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
 import { buildEnv, fixesSoFar, parseArgs } from "./check-channels.mjs";
 import {
   MINUTE, WORKER_NAME, FULL_FEATURES, REDUCED_FEATURES, TELEMETRY_KEYS,
-  cloudflareReads, credentialProblem, exceptionsBody, safePath, seriesBody, seriesQuery, unknownFields,
+  cloudflareReads, credentialProblem, exceptionsBody, requestPath, seriesBody, seriesQuery, unknownFields,
 } from "./check-cloudflare.mjs";
+import { NOT_A_CHANGE, TAIL_SESSION, auditPath, deploySettings } from "../src/worker/changes/audit-rules.mjs";
 
 const FIXTURE = new URL("../src/worker/signals/fixtures/checkout-5xx.json", import.meta.url);
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -96,7 +97,9 @@ async function recordMinutes(reads, worker, from, to, versionKey) {
   );
   const body = seriesBody(window);
   body.limit = 2000;
-  body.parameters.groupBys.push({ type: "string", value: TELEMETRY_KEYS.path });
+  // By URL, as the Guide's path query: Workers Logs leave out every event without a group-by key,
+  // and a request through a service binding has no request path. The fixture keeps the safe path.
+  body.parameters.groupBys.push({ type: "string", value: TELEMETRY_KEYS.url });
   const telemetry = requireResult(await reads.telemetry("query", body), "Workers Logs series",
     (data) => data?.result?.calculations?.[0]);
   if (list(telemetry.aggregates).length >= body.limit || list(telemetry.series).some((row) => list(row?.data).length >= body.limit)) {
@@ -124,11 +127,11 @@ async function recordMinutes(reads, worker, from, to, versionKey) {
     const logCounts = new Map();
     for (const row of (logs.get(at) ?? []).flatMap((bucket) => list(bucket.data))) {
       const groups = groupsOf(row);
-      const path = safePath(groups.get(TELEMETRY_KEYS.path)) ?? "[unavailable]";
+      const path = requestPath(groups.get(TELEMETRY_KEYS.url)) ?? "[unavailable]";
       const status = safeStatus(groups.get(TELEMETRY_KEYS.status));
       const rawOutcome = groups.get(TELEMETRY_KEYS.outcome);
       const outcome = rawOutcome == null && status !== undefined && status < 500 ? "ok" : safeOutcome(rawOutcome);
-      // A thrown invocation can lack an HTTP status. The fixture requires an integer for it.
+      // A thrown invocation has no HTTP status (Workers Logs give 0). The fixture requires an integer.
       const responseStatus = status ?? 0;
       const key = JSON.stringify([path, responseStatus, outcome]);
       const totals = logCounts.get(key) ?? { path, status: responseStatus, outcome, count: 0 };
@@ -152,9 +155,13 @@ function liveVersion(deployment) {
   return [...list(deployment?.versions)].sort((a, b) => count(b?.percentage) - count(a?.percentage))[0]?.version_id;
 }
 
+/**
+ * A made-up id, numbered at both ends: deploy refs show an id's start, and audit refs its end
+ * (an audit id's start is a timestamp), so each recorded id needs its own of both.
+ */
 function fixtureId(group, index) {
-  const prefix = `${group}${index.toString(16).padStart(6, "0")}`;
-  return `${prefix}0-0000-4000-8000-000000000000`;
+  const number = index.toString(16);
+  return `${group}${number.padStart(6, "0")}0-0000-4000-8000-${group}${number.padStart(11, "0")}`;
 }
 
 async function history(reads, worker, fault, rollback, end) {
@@ -208,23 +215,33 @@ async function history(reads, worker, fault, rollback, end) {
       percentage: count(item.percentage),
     })),
   }));
-  return { versions: { good, bad }, deployments: fixtureDeployments, ids };
+  // Every deployment's time, recorded or not: the audit entries are judged against all of them.
+  const deployed = timeline.map((entry) => Date.parse(entry.created_on));
+  return { versions: { good, bad }, deployments: fixtureDeployments, ids, deployed };
 }
 
 /**
- * An audit entry's uri for this Worker without the account or any id. Script uploads (the bare
- * script path), /content, /deployments and /versions[/id] keep their shape, since the change
- * ranking drops those (plan 1.5); anything else under the script becomes /settings.
+ * An audit entry's uri for this Worker without the account or any id. Paths the change ranking
+ * drops (NOT_A_CHANGE in audit-rules.mjs: uploads, deployments, versions and tails) keep their
+ * shape; anything else under the script becomes /settings. That includes a script-settings patch
+ * on its own (recordAudit leaves out a deploy's), so the replay, whose times are whole minutes,
+ * can't fold it into a deployment it then seems to follow within 2 minutes.
  */
 function scriptUri(uri, worker) {
-  const match = typeof uri === "string" && uri.split(/[?#]/, 1)[0].match(/\/workers\/scripts\/([^/]+)(.*)$/);
+  const match = auditPath(uri).match(/\/workers\/scripts\/([^/]+)(.*)$/);
   if (!match || match[1] !== worker) return undefined;
-  const rest = match[2].replace(/\/+$/, "");
-  const kept = /^(?:\/content|\/deployments|\/versions(?:\/[^/]+)?)?$/.test(rest);
-  return `/workers/scripts/${worker}${kept ? rest.replace(/^\/versions\/.+$/, "/versions") : "/settings"}`;
+  const script = `/workers/scripts/${worker}`;
+  const rest = match[2];
+  if (!NOT_A_CHANGE.test(script + rest)) return `${script}/settings`;
+  return script + rest.replace(/^\/(versions|tails)\/[^/]+$/, "/$1");
 }
 
-async function recordAudit(reads, worker, fault, end) {
+/**
+ * The audit log from 6 hours before the fault. `deployed` is every deployment's time, recorded or
+ * not: the script-settings patch of a deploy (a rehearsal's, the rollback's) is left out here, by
+ * the times to the second, since the fixture keeps only two deployments for the replay to judge by.
+ */
+async function recordAudit(reads, worker, fault, end, deployed) {
   const since = iso(fault - 6 * 60 * MINUTE);
   const before = iso(end);
   const reply = await reads.audit({ since, before, limit: 500, direction: "desc" });
@@ -233,15 +250,23 @@ async function recordAudit(reads, worker, fault, end) {
     const time = Date.parse(entry?.action?.time);
     if (!Number.isFinite(time) || !["create", "update", "delete", "view"].includes(entry.action.type)) return false;
     const script = typeof entry.raw?.uri === "string" && entry.raw.uri.match(/\/workers\/scripts\/([^/?]+)/)?.[1];
-    return !script || script === worker;
+    return (!script || script === worker) && !deploySettings(entry, deployed);
   }).slice(0, 20).map((entry, index) => {
     const type = entry.resource?.type;
     const product = entry.resource?.product;
     const uri = scriptUri(entry.raw?.uri, worker);
+    // A description is account text and is left out, except a tail session's fixed one, which
+    // the ranking drops an entry without a uri by.
+    const description = typeof entry.action.description === "string" ? entry.action.description.replace(/\s+/g, " ").trim() : "";
     return {
       id: fixtureId(3, index + 1),
       offsetMin: minuteKey(entry.action.time) / MINUTE - fault / MINUTE,
-      action: { type: entry.action.type, time: PLACEHOLDER_TIME, result: entry.action.result === "success" ? "success" : "failure" },
+      action: {
+        type: entry.action.type,
+        time: PLACEHOLDER_TIME,
+        result: entry.action.result === "success" ? "success" : "failure",
+        ...(TAIL_SESSION.test(description) ? { description } : {}),
+      },
       resource: {
         ...(["workers", "dns", "waf", "rulesets"].includes(product) ? { product } : {}),
         ...(["secret", "script", "worker", "route", "dns_record", "ruleset", "settings"].includes(type) ? { type } : {}),
@@ -256,7 +281,7 @@ function recordExceptions(events, worker, ids) {
   return list(events).filter((event) => event?.$metadata?.error).map((event, index) => {
     const details = event.$workers;
     const id = ids.get(details?.scriptVersion?.id);
-    const path = safePath(details?.event?.request?.path);
+    const path = requestPath(details?.event?.request?.path) ?? requestPath(details?.event?.request?.url);
     const status = safeStatus(details?.event?.response?.status);
     const error = typeof event.$metadata.error === "string"
       && event.$metadata.error.match(/^(Error|TypeError|RangeError|ReferenceError|SyntaxError|AbortError)(?=[:\s]|$)/)?.[1];
@@ -291,12 +316,16 @@ export async function recordFixture(env, { worker, fault, rollback, now = Date.n
   }
   if (end > now - 2 * MINUTE) throw new Error("Wait until 10 full recovery minutes and 2 minutes of analytics lag have passed.");
   const reads = cloudflareReads(env, fetcher);
-  const { versions, deployments, ids } = await history(reads, worker, start, rollbackMinute, end);
+  const { versions, deployments, ids, deployed } = await history(reads, worker, start, rollbackMinute, end);
   const baseline = await recordMinutes(reads, worker, start - 30 * MINUTE, start, "good");
   const faultMinutes = await recordMinutes(reads, worker, start, recovered, "bad");
   const recovery = await recordMinutes(reads, worker, recovered, end, "good");
   if (![baseline, faultMinutes, recovery].every((segment) => segment.some((row) => row.graphql.sum.requests > 0))) {
     throw new Error("Analytics returned no requests in at least one segment. Check the Worker and the recorded times.");
+  }
+  // Without Logs rows the replay has no paths or HTTP statuses, so don't write the fixture silently.
+  if (![baseline, faultMinutes, recovery].every((segment) => segment.some((row) => row.logs.length > 0))) {
+    throw new Error("Workers Logs returned no request groups in at least one segment while Analytics counted requests. Check that Workers Logs is on, then run check:cloudflare.");
   }
   const events = requireResult(await reads.telemetry("query", exceptionsBody(readWindow(worker, start, recovered))),
     "Workers Logs exceptions", (data) => data?.result?.events?.events);
@@ -306,7 +335,7 @@ export async function recordFixture(env, { worker, fault, rollback, now = Date.n
     faultOffsetMin: 0,
     versions,
     deployments,
-    audit: await recordAudit(reads, worker, start, end),
+    audit: await recordAudit(reads, worker, start, end, deployed),
     segments: { baseline, fault: faultMinutes, recovered: recovery },
     exceptions: recordExceptions(events, worker, ids),
   };

@@ -11,6 +11,7 @@ import type {
   VersionsResponse,
   WorkerVersion,
 } from "../signals/types";
+import { auditPath, deploySettings, notAChange, shortIds } from "./audit-rules.mjs";
 import type { ChangeCandidate, ChangeList, ChangeSource } from "./types";
 
 const WORKER_PAGE = 100;
@@ -21,7 +22,6 @@ const MAX_TEXT = 120;
 const SAFE_ID = /^[a-z0-9_-]+$/i;
 const WORKER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const SHA = /(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])/i;
-const SCRIPT_CONTENT = /\/workers\/scripts\/[^/]+(?:\/(?:content|deployments|versions(?:\/[^/]+)?))?$/;
 const WORKER_URI = /\/workers\/(?:scripts|services)\/([^/]+)/;
 const AUDIT_ACTIONS = new Set(["create", "update", "delete"]);
 
@@ -58,10 +58,10 @@ export function cloudflareChanges(
       };
       const [workerChanges, audit] = await Promise.all([
         readDeployments(client, script, start, end, within, context),
-        readAudit(client, start, end, within, context),
+        readAudit(client, start, end, within),
       ]);
       return {
-        candidates: [...workerChanges.candidates, ...audit.candidates],
+        candidates: [...workerChanges.candidates, ...auditCandidates(audit.entries, context, workerChanges.deployments)],
         partial: workerChanges.partial || audit.partial,
         ...(audit.notes ? { notes: audit.notes } : {}),
       };
@@ -80,7 +80,7 @@ async function readDeployments(
   until: string,
   within: (time: string | undefined) => boolean,
   context: CloudflareChangeContext,
-): Promise<ChangeList> {
+): Promise<ChangeList & { deployments: Deployment[] }> {
   const [deployPage, versionPage] = await Promise.all([
     client.get<DeploymentsResponse>(`${script}/deployments`, { since, until, per_page: WORKER_PAGE }),
     client.get<VersionsResponse>(`${script}/versions`, { per_page: WORKER_PAGE }),
@@ -149,7 +149,7 @@ async function readDeployments(
   if (versionsCut && compared.some((deployment) =>
     (deployment.versions ?? []).some((item) => item?.version_id && !versions.has(item.version_id)))) partial = true;
   const candidates = deploymentCandidates(deployments, [...versions.values()], context).filter(({ at }) => within(at));
-  return { candidates, partial };
+  return { candidates, partial, deployments };
 }
 
 /** A full cutover to a version older than one that already existed may roll back what came before. */
@@ -162,13 +162,15 @@ function mayRollBack(deployment: Deployment, versions: ReadonlyMap<string, Worke
     (versionNumber(version) ?? 0) > number && !(Date.parse(version.metadata?.created_on ?? "") >= at));
 }
 
+/** The audit entries read in the window, before they become candidates. */
+type AuditRead = { entries: AuditEntry[]; partial: boolean; notes?: string[] };
+
 async function readAudit(
   client: CloudflareClient,
   since: string,
   before: string,
   within: (time: string | undefined) => boolean,
-  context: CloudflareChangeContext,
-): Promise<ChangeList> {
+): Promise<AuditRead> {
   // Views are dropped below anyway; asking Cloudflare to leave them out keeps reads from filling
   // the two pages. An API that refuses the filter (a 400) is asked once more without it.
   let filtered = true;
@@ -178,7 +180,7 @@ async function readAudit(
     ...(cursor ? { cursor } : {}),
   });
   const entries = new Map<string, AuditEntry>();
-  const candidates = () => auditCandidates([...entries.values()], context);
+  const kept = () => [...entries.values()];
   let cursor: string | undefined;
   let partial = false;
   for (let page = 0; page < 2; page++) {
@@ -195,15 +197,15 @@ async function readAudit(
       // A token without Audit Logs Read gets a 403 every time: that is a note, not a limit, so the
       // scan isn't partial for it. Losing a later page does cut the list short.
       if (unavailable(error)) {
-        return { candidates: candidates(), partial: page > 0, notes: ["Cloudflare audit log unavailable."] };
+        return { entries: kept(), partial: page > 0, notes: ["Cloudflare audit log unavailable."] };
       }
       if (stopped(error)) {
-        return { candidates: candidates(), partial: true, notes: ["Cloudflare audit log read cut short."] };
+        return { entries: kept(), partial: true, notes: ["Cloudflare audit log read cut short."] };
       }
       throw error;
     }
     const items = response.result;
-    if (!items) return { candidates: candidates(), partial: true, notes: ["Cloudflare audit log response was incomplete."] };
+    if (!items) return { entries: kept(), partial: true, notes: ["Cloudflare audit log response was incomplete."] };
     for (const item of items) if (within(item?.action?.time)) entries.set(item.id, item);
     cursor = response.result_info?.cursor;
     // Only the last page read says whether more may follow: a full first page whose cursor led
@@ -211,7 +213,7 @@ async function readAudit(
     partial = Boolean(cursor) || pageMayContinue(items.length, AUDIT_PAGE, response.result_info);
     if (!cursor) break;
   }
-  return { candidates: candidates(), partial };
+  return { entries: kept(), partial };
 }
 
 function pageMayContinue(count: number, size: number, info?: ResultInfo): boolean {
@@ -314,25 +316,41 @@ function annotations(deployment: Deployment, version: WorkerVersion | undefined)
   };
 }
 
-/** Audit entries as config candidates, newest first, with at most 20 kept. */
-export function auditCandidates(entries: readonly AuditEntry[], context: CloudflareChangeContext): ChangeCandidate[] {
+/**
+ * Audit entries as config candidates, newest first, with at most 20 kept. `deployments` are this
+ * Worker's: the script-settings patch `wrangler deploy` sends right after one is part of it.
+ */
+export function auditCandidates(
+  entries: readonly AuditEntry[],
+  context: CloudflareChangeContext,
+  deployments: readonly Deployment[] = [],
+): ChangeCandidate[] {
   const { worker, links, simulated } = context;
-  return entries.flatMap((entry): ChangeCandidate[] => {
+  const deployed = deployments.map((deployment) => Date.parse(deployment?.created_on ?? "")).filter(Number.isFinite);
+  const seen = new Set<string>();
+  const kept = entries.flatMap((entry) => {
     const action = entry?.action;
+    const at = Date.parse(action?.time ?? "");
     if (!action || !AUDIT_ACTIONS.has(action.type) || action.result !== "success" ||
-        !safeId(entry.id) || !Number.isFinite(Date.parse(action.time))) return [];
-    const rawUri = entry.raw?.uri;
-    const uri = typeof rawUri === "string" ? rawUri.split(/[?#]/, 1)[0]!.replace(/\/+$/, "") : "";
-    if (SCRIPT_CONTENT.test(uri)) return [];
+        !safeId(entry.id) || seen.has(entry.id) || !Number.isFinite(at) || notAChange(entry)) return [];
+    const uri = auditPath(entry.raw?.uri);
     const named = auditWorker(entry, uri);
     if (named && named !== worker) return [];
     const scope = cleanText(entry.resource?.scope).toLowerCase();
     if (!named && scope && scope !== "account" && scope !== "zone") return [];
+    if (deploySettings(entry, deployed)) return [];
+    seen.add(entry.id);
+    return [{ entry, named, at }];
+  }).sort((a, b) => b.at - a.at).slice(0, MAX_AUDIT_CHANGES);
+  // Named by the end of the id: audit ids are UUIDv7, whose start is a timestamp.
+  const refs = shortIds(kept.map(({ entry }) => entry.id));
+  return kept.map(({ entry, named }, index): ChangeCandidate => {
+    const { action } = entry;
     const type = cleanText(entry.resource?.type);
-    return [{
+    return {
       repo: named ? worker : "Cloudflare account",
       kind: "config",
-      ref: `config ${entry.id.slice(0, 7)}`,
+      ref: `config ${refs[index]}`,
       title: cap(cleanText(action.description) || `${action.type} ${type || "configuration"}`),
       description: "",
       url: `${links.auditLog}#${entry.id}`,
@@ -340,8 +358,8 @@ export function auditCandidates(entries: readonly AuditEntry[], context: Cloudfl
       files: null,
       origin: "cloudflare",
       ...(simulated ? { simulated: true } : {}),
-    }];
-  }).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, MAX_AUDIT_CHANGES);
+    };
+  });
 }
 
 /** A Worker name comes from the script or service path, or the ID of a Worker resource. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as script from "../../../scripts/check-cloudflare.mjs";
 import { scopeQuery, seriesQuery } from "./graphql";
-import { safePath } from "./paths";
+import { requestPath, safePath } from "./paths";
 import { exceptionsBody, pathsBody, seriesBody, statusesBody } from "./telemetry";
 import type { GraphQLFeatures, ReadWindow } from "./types";
 
@@ -52,5 +52,21 @@ describe("the scripts' copies of the query builders", () => {
     ]) {
       expect(script.safePath(path)).toBe(safePath(path));
     }
+  });
+
+  it("derives request paths from URLs the same way", () => {
+    for (const url of [
+      "https://acme-checkout.internal/checkout", "https://acme-checkout.internal/checkout?id=9#x",
+      "https://a/users/ann%40example.test/orders/123", "https://user:pass@a.example/reset/3fa9c1e2b7d84a6f9e0c5b1a2d3e4f5a",
+      "https://a.example//evil.example/login", "https://a.example", "http://a.example/api/v2/Cart_items",
+      "ftp://files.example/report", "not a url", "/checkout?x=1", "//evil.example", "", 42, undefined,
+    ]) {
+      expect(script.requestPath(url)).toBe(requestPath(url));
+    }
+    // Only the path is kept: no host, credentials, query string or fragment.
+    expect(requestPath("https://acme-checkout.internal/checkout?id=9#x")).toBe("/checkout");
+    expect(requestPath("https://a/users/ann%40example.test/orders/123")).toBe("/users/[redacted]/orders/[redacted]");
+    expect(requestPath("https://a.example//evil.example/login")).toBeUndefined();
+    expect(requestPath("ftp://files.example/report")).toBeUndefined();
   });
 });
