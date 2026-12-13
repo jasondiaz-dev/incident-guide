@@ -252,7 +252,10 @@ function addInvocation(groups: Map<string, InvocationRow>, key: string, next: In
   }
 }
 
-/** Workers Logs groups and totals use exactly the keys in the query. */
+/**
+ * Workers Logs groups and totals use exactly the keys in the query, and leave out every event
+ * that lacks one of them.
+ */
 function calculateLogs(body: TelemetryQueryBody, rows: TimedMinute[]): TelemetryCalculation {
   const total = new Map<string, TelemetryAggregate>();
   const groupBys = body.parameters.groupBys ?? [];
@@ -260,7 +263,8 @@ function calculateLogs(body: TelemetryQueryBody, rows: TimedMinute[]): Telemetry
     const minute = new Map<string, TelemetryAggregate>();
     for (const log of row.logs) {
       const values = logValues(row, log);
-      const groups = groupBys.map(({ value }): TelemetryGroup => ({ key: value, value: values[value] ?? "" }));
+      if (groupBys.some(({ value }) => values[value] === undefined)) continue;
+      const groups = groupBys.map(({ value }): TelemetryGroup => ({ key: value, value: values[value]! }));
       const key = JSON.stringify(groups);
       addLogs(total, key, groups, log.count);
       addLogs(minute, key, groups, log.count);
@@ -285,13 +289,17 @@ function addLogs(map: Map<string, TelemetryAggregate>, key: string, groups: Tele
   }
 }
 
-function logValues(row: FixtureMinute, log: LogRow): Record<string, string | number> {
+/**
+ * A recorded row's keys. The recorded Worker gets its requests through a service binding, so, as
+ * in its Workers Logs, the request URL is set and the request path isn't.
+ */
+function logValues(row: FixtureMinute, log: LogRow): Record<string, string | number | undefined> {
   const sample = log.outcome !== "ok" && row.versionKey === "bad" ? fixture.exceptions[0]?.$metadata : undefined;
   return {
     [TELEMETRY_KEYS.service]: SIMULATED_WORKER,
     [TELEMETRY_KEYS.outcome]: log.outcome,
     [TELEMETRY_KEYS.status]: log.status,
-    [TELEMETRY_KEYS.path]: log.path,
+    [TELEMETRY_KEYS.url]: log.path.startsWith("/") ? `https://${SIMULATED_WORKER}.internal${log.path}` : undefined,
     [TELEMETRY_KEYS.version]: fixture.versions[row.versionKey].id,
     [TELEMETRY_KEYS.message]: sample?.message ?? "",
     [TELEMETRY_KEYS.error]: sample?.error ?? "",

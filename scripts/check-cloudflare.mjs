@@ -64,7 +64,8 @@ export const TELEMETRY_KEYS = {
   service: "$metadata.service",
   type: "$metadata.type",
   error: "$metadata.error",
-  path: "$workers.event.request.path",
+  // As in src/worker/signals/types.ts: a request through a service binding has no request path.
+  url: "$workers.event.request.url",
   status: "$workers.event.response.status",
   outcome: "$workers.outcome",
   version: "$workers.scriptVersion.id",
@@ -116,7 +117,7 @@ export function pathsBody(window) {
       filters: [serviceFilter(window.worker), INVOCATIONS],
       calculations: [{ operator: "count", alias: "requests" }],
       groupBys: [
-        { type: "string", value: TELEMETRY_KEYS.path },
+        { type: "string", value: TELEMETRY_KEYS.url },
         { type: "number", value: TELEMETRY_KEYS.status },
         { type: "string", value: TELEMETRY_KEYS.outcome },
       ],
@@ -173,6 +174,20 @@ export function safePath(value) {
     }
     return /^[a-z_-]{1,40}$/i.test(word) || /^v\d{1,2}$/i.test(word) ? word : part ? "[redacted]" : "";
   }).join("/").slice(0, 120);
+}
+
+// As in src/worker/signals/paths.ts
+/** The safe path of a request URL or bare path: no host, credentials, query string or fragment. */
+export function requestPath(value) {
+  if (typeof value !== "string") return undefined;
+  if (value.startsWith("/")) return safePath(value);
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  return url.protocol === "http:" || url.protocol === "https:" ? safePath(url.pathname) : undefined;
 }
 
 export function parseWorkers(text) {
@@ -272,6 +287,10 @@ export function unknownFields(data) {
   ));
 }
 
+function count(value) {
+  return Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
 function dashboardLinks(accountId, worker) {
   const root = `${DASHBOARD}/${accountId}/workers/services/view/${worker}/production`;
   return [
@@ -346,7 +365,7 @@ export async function checkCloudflareAccess(env, { fetcher = fetch, now = Date.n
       const readable = Array.isArray(rows) && !reply.data?.errors?.length;
       note(readable, `${worker} Analytics ${label}: ${readable ? `${rows.length} rows in the last hour.` : `${reply.problem ?? "Query refused or missing data"}. Check Account Analytics Read.`}`);
     }
-    for (const key of [TELEMETRY_KEYS.path, TELEMETRY_KEYS.status, TELEMETRY_KEYS.version, TELEMETRY_KEYS.outcome, TELEMETRY_KEYS.type]) {
+    for (const key of [TELEMETRY_KEYS.url, TELEMETRY_KEYS.status, TELEMETRY_KEYS.version, TELEMETRY_KEYS.outcome, TELEMETRY_KEYS.type]) {
       const result = await reads.telemetry("keys", {
         from: Date.parse(start),
         to: Date.parse(end),
@@ -374,6 +393,26 @@ export async function checkCloudflareAccess(env, { fetcher = fetch, now = Date.n
     note(invocations, `${worker} Logs ${TELEMETRY_KEYS.type}: ${invocations ? "cf-worker-event found." : `${types.problem ?? `no cf-worker-event${seen}`}. Without invocation logs (invocation_logs = false) there is no response status, and the Logs series and paths come back empty.`}`, true);
     const outcomes = await values(TELEMETRY_KEYS.outcome);
     note(Boolean(outcomes.found?.length), `${worker} Logs ${TELEMETRY_KEYS.outcome} values: ${outcomes.found?.length ? outcomes.found.join(", ") : outcomes.problem ?? "none in the last hour"}.`, true);
+    // A key can exist and still be missing from the invocation events, and a query leaves out every
+    // event without one of its group-by keys. So run the Guide's path query and compare it with the
+    // status totals: no URL groups while there were requests means no path in any finding.
+    const scope = { worker, from: start, to: end };
+    const byPath = await reads.telemetry("query", pathsBody(scope));
+    const byStatus = await reads.telemetry("query", statusesBody(scope));
+    const aggregates = (reply) => {
+      const rows = reply.data?.result?.calculations?.[0]?.aggregates;
+      return Array.isArray(rows) ? rows : undefined;
+    };
+    const requests = (rows) => rows.reduce((sum, row) => sum + count(row?.count ?? row?.value), 0);
+    const pathRows = aggregates(byPath);
+    const statusRows = aggregates(byStatus);
+    const paths = `${worker} Logs paths:`;
+    if (!pathRows) note(false, `${paths} ${byPath.problem ?? "the response has no rows"}, so the path query is unconfirmed.`, true);
+    else if (pathRows.length) note(true, `${paths} the Guide's query found ${requests(pathRows)} requests in ${pathRows.length} URL groups in the last hour.`, true);
+    else if (statusRows && requests(statusRows) > 0) {
+      note(false, `${paths} the Guide's query returned no URL groups, though Workers Logs counted ${requests(statusRows)} requests in the last hour. Findings will say request paths are unavailable.`, true);
+    } else if (statusRows) note(false, `${paths} no invocation logs in the last hour, so the path query is unconfirmed.`, true);
+    else note(false, `${paths} no URL groups, and the status totals couldn't be read (${byStatus.problem ?? "the response has no rows"}), so the path query is unconfirmed.`, true);
     // One small query as the Guide sends it, to confirm Cloudflare ran it dry and saved nothing.
     const probe = await reads.telemetry("query", exceptionsBody({ worker, from: start, to: end }));
     const run = probe.data?.result?.run;

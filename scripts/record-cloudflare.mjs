@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { buildEnv, fixesSoFar, parseArgs } from "./check-channels.mjs";
 import {
   MINUTE, WORKER_NAME, FULL_FEATURES, REDUCED_FEATURES, TELEMETRY_KEYS,
-  cloudflareReads, credentialProblem, exceptionsBody, safePath, seriesBody, seriesQuery, unknownFields,
+  cloudflareReads, credentialProblem, exceptionsBody, requestPath, seriesBody, seriesQuery, unknownFields,
 } from "./check-cloudflare.mjs";
 import { NOT_A_CHANGE, TAIL_SESSION, auditPath, deploySettings } from "../src/worker/changes/audit-rules.mjs";
 
@@ -97,7 +97,9 @@ async function recordMinutes(reads, worker, from, to, versionKey) {
   );
   const body = seriesBody(window);
   body.limit = 2000;
-  body.parameters.groupBys.push({ type: "string", value: TELEMETRY_KEYS.path });
+  // By URL, as the Guide's path query: Workers Logs leave out every event without a group-by key,
+  // and a request through a service binding has no request path. The fixture keeps the safe path.
+  body.parameters.groupBys.push({ type: "string", value: TELEMETRY_KEYS.url });
   const telemetry = requireResult(await reads.telemetry("query", body), "Workers Logs series",
     (data) => data?.result?.calculations?.[0]);
   if (list(telemetry.aggregates).length >= body.limit || list(telemetry.series).some((row) => list(row?.data).length >= body.limit)) {
@@ -125,11 +127,11 @@ async function recordMinutes(reads, worker, from, to, versionKey) {
     const logCounts = new Map();
     for (const row of (logs.get(at) ?? []).flatMap((bucket) => list(bucket.data))) {
       const groups = groupsOf(row);
-      const path = safePath(groups.get(TELEMETRY_KEYS.path)) ?? "[unavailable]";
+      const path = requestPath(groups.get(TELEMETRY_KEYS.url)) ?? "[unavailable]";
       const status = safeStatus(groups.get(TELEMETRY_KEYS.status));
       const rawOutcome = groups.get(TELEMETRY_KEYS.outcome);
       const outcome = rawOutcome == null && status !== undefined && status < 500 ? "ok" : safeOutcome(rawOutcome);
-      // A thrown invocation can lack an HTTP status. The fixture requires an integer for it.
+      // A thrown invocation has no HTTP status (Workers Logs give 0). The fixture requires an integer.
       const responseStatus = status ?? 0;
       const key = JSON.stringify([path, responseStatus, outcome]);
       const totals = logCounts.get(key) ?? { path, status: responseStatus, outcome, count: 0 };
@@ -279,7 +281,7 @@ function recordExceptions(events, worker, ids) {
   return list(events).filter((event) => event?.$metadata?.error).map((event, index) => {
     const details = event.$workers;
     const id = ids.get(details?.scriptVersion?.id);
-    const path = safePath(details?.event?.request?.path);
+    const path = requestPath(details?.event?.request?.path) ?? requestPath(details?.event?.request?.url);
     const status = safeStatus(details?.event?.response?.status);
     const error = typeof event.$metadata.error === "string"
       && event.$metadata.error.match(/^(Error|TypeError|RangeError|ReferenceError|SyntaxError|AbortError)(?=[:\s]|$)/)?.[1];
@@ -320,6 +322,10 @@ export async function recordFixture(env, { worker, fault, rollback, now = Date.n
   const recovery = await recordMinutes(reads, worker, recovered, end, "good");
   if (![baseline, faultMinutes, recovery].every((segment) => segment.some((row) => row.graphql.sum.requests > 0))) {
     throw new Error("Analytics returned no requests in at least one segment. Check the Worker and the recorded times.");
+  }
+  // Without Logs rows the replay has no paths or HTTP statuses, so don't write the fixture silently.
+  if (![baseline, faultMinutes, recovery].every((segment) => segment.some((row) => row.logs.length > 0))) {
+    throw new Error("Workers Logs returned no request groups in at least one segment while Analytics counted requests. Check that Workers Logs is on, then run check:cloudflare.");
   }
   const events = requireResult(await reads.telemetry("query", exceptionsBody(readWindow(worker, start, recovered))),
     "Workers Logs exceptions", (data) => data?.result?.events?.events);

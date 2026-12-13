@@ -349,7 +349,7 @@ describe("readSignals against the simulated Cloudflare", () => {
     const crowded = Array.from({ length: 2000 }, (_, i) => ({
       count: 1000,
       groups: [
-        { key: TELEMETRY_KEYS.path, value: `/item-${letters(i)}` },
+        { key: TELEMETRY_KEYS.url, value: `https://acme-checkout.internal/item-${letters(i)}` },
         { key: TELEMETRY_KEYS.status, value: 200 },
         { key: TELEMETRY_KEYS.outcome, value: "ok" },
       ],
@@ -368,7 +368,26 @@ describe("readSignals against the simulated Cloudflare", () => {
     expect(read.series.source).toBe("logs");
     expect(read.breakdown.statuses).toEqual(expect.arrayContaining([expect.objectContaining({ status: "500", source: "logs" })]));
     expect(read.partial).toBe(true);
-    expect(read.notes.join(" ")).toContain("the path breakdown covers the busiest paths only");
+    expect(read.notes.join(" ")).toContain("the path breakdown covers the busiest URLs only");
+  });
+
+  it("says the request paths are unavailable when the series counted requests but Workers Logs grouped none", async () => {
+    // Workers Logs leave out every event that lacks a group-by key, so a query can come back
+    // empty while the Worker was busy: that is a breakdown not read, not a quiet Worker.
+    const now = epoch + 12 * 60_000;
+    const inner = simulatedCloudflare({ faultAt: at(0), now });
+    const client: CloudflareClient = {
+      accountId: inner.accountId, simulated: inner.simulated, calls: 0,
+      get: inner.get, graphql: inner.graphql,
+      telemetry: async (endpoint, body) =>
+        "view" in body && body.view === "calculations"
+          ? { success: true, errors: [], messages: [], result: { calculations: [{ calculation: "count", alias: "requests", aggregates: [], series: [] }] } } as never
+          : inner.telemetry(endpoint, body),
+    };
+    const read = await readSignals(client, target, incident(), { now: new Date(now) });
+    expect(read.series.source).toBe("metrics");
+    expect(read.breakdown.paths).toEqual([]);
+    expect(read.breakdown.missing).toContain("paths");
   });
 
   it("ignores another Worker's onset and holds the window back by the extra lag", async () => {
