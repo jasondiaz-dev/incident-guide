@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import type { SuspectConfidence } from "../../shared/incident";
+import { changeTiming } from "../../shared/suspects";
 import { CONFIDENCE_WINDOW_MIN, commitUrlOf, confidenceOf, suggestedFixOf, type ConfidenceContext } from "./confidence";
 import { CLOUDFLARE_ACCOUNT_REPO } from "./score";
 import type { ChangeCandidate, RepoScope } from "./types";
@@ -55,7 +56,16 @@ const cases: [ChangeCandidate, Partial<ConfidenceContext>, SuspectConfidence, st
   [deploy(2), { versions: undefined }, "medium", "deployed 2 min before the onset; no version data"],
   [change("pr", 12), { anchor: "start" }, "medium", "merged 12 min before the start; not tied to a Worker version"],
   [change("commit", 30), { versions: undefined }, "medium", "committed 30 min before the onset; no version data"],
-  [change("commit", 30 + 1 / 60), { versions: undefined }, "low", "committed 31 min before the onset"],
+  // Rounded to the nearest minute, as the card's timing line (changeTiming) rounds it:
+  [change("commit", 30 + 1 / 60), { versions: undefined }, "medium", "committed 30 min before the onset; no version data"],
+  [change("commit", 30.5 + 1 / 60), { versions: undefined }, "low", "committed 31 min before the onset"],
+  [deploy(40 / 60), {}, "high", `deployed 1 min before the onset; ${TIE}`],
+  [deploy(20 / 60), {}, "high", `deployed under a minute before the onset; ${TIE}`],
+  [deploy(2, { workerVersion: "0000000-x" }), {}, "medium", "deployed 2 min before the onset; its version isn't in the metrics"],
+  // Floored exactly: 29/50 isn't 57%, and 92/93 isn't 99%.
+  [deploy(2), { versions: [{ ...TIED[0]!, failed: 29 }, { ...TIED[1]!, failed: 21 }] }, "high", "deployed 2 min before the onset; its version 7f3a9c1 carries 58% of failures"],
+  [deploy(2), { versions: [{ ...TIED[0]!, failed: 92 }, { ...TIED[1]!, failed: 1 }] }, "high", "deployed 2 min before the onset; its version 7f3a9c1 carries 98% of failures"],
+  [deploy(2), { versions: [{ id: V42, number: 42, requests: 10, failed: 3 }, { id: V41, number: 41, requests: 1000, failed: 100 }] }, "high", "deployed 2 min before the onset; its version 7f3a9c1 fails at 3 times the other versions' rate"],
   [deploy(2), { versions: OTHER }, "low", "another version carries the failures"],
   [change("pr", 5, { files: ["docs/timeouts.md", "src/pay.test.ts"] }), {}, "low", "touches only docs and tests"],
   [change("commit", 5), { scope: SHARED }, "low", "may not be the service's"],
@@ -69,6 +79,12 @@ const cases: [ChangeCandidate, Partial<ConfidenceContext>, SuspectConfidence, st
 it.each(cases)("rates case %# (#63)", (c, ctx, confidence, evidence) =>
   expect(confidenceOf(c, { anchorMs: T, anchor: "onset", scope: WHOLE, versions: TIED, ...ctx })).toEqual({ confidence, evidence }));
 it("uses a 30-minute window", () => expect(CONFIDENCE_WINDOW_MIN).toBe(30));
+it("gives an 80-second gap as 1 min, as the card's timing line does (#63)", () => {
+  const at = new Date(T - 80_000).toISOString();
+  const { evidence } = confidenceOf(deploy(2, { at, deployedAt: at }), { anchorMs: T, anchor: "start", scope: WHOLE, versions: TIED });
+  expect(evidence).toBe(`deployed 1 min before the start; ${TIE}`);
+  expect(changeTiming(at, new Date(T).toISOString())).toBe("1 min before the start");
+});
 
 const cf = { origin: "cloudflare" as const, repo: "acme-checkout", ref: "deploy 7f3a9c1", sha: "9c4e7b2" };
 const LINK = "https://github.com/acme/checkout/commit/9c4e7b2";

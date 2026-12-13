@@ -19,7 +19,10 @@ import {
 } from "./score";
 import type { ChangeCandidate, RepoScope } from "./types";
 
-/** A change landing this many minutes before the anchor or less (and not after it) is in the window. */
+/**
+ * A change landing this many minutes before the anchor or less (and not after its minute) is in the
+ * window, the minutes rounded to the nearest one as the card's timing line rounds them (changeTiming).
+ */
 export const CONFIDENCE_WINDOW_MIN = 30;
 
 export type ConfidenceContext = {
@@ -32,7 +35,9 @@ export type ConfidenceContext = {
 export function confidenceOf(change: ChangeCandidate, context: ConfidenceContext): { confidence: SuspectConfidence; evidence: string } {
   const { anchorMs, anchor, scope, versions } = context;
   const minutes = minutesBefore(change, anchorMs);
-  const inWindow = minutes > -ANCHOR_MINUTE && minutes <= CONFIDENCE_WINDOW_MIN;
+  // One rounded value for the window and the text, so neither disagrees with the card's "1 min before the start".
+  const whole = Math.round(minutes);
+  const inWindow = minutes > -ANCHOR_MINUTE && whole <= CONFIDENCE_WINDOW_MIN;
   // A change that put this Worker's version live is the service's: linkWorkerDeploys folds only this Worker's deployments.
   const factor = scopeFactor(change, scope);
   const inScope = change.workerVersion !== undefined || factor === 1;
@@ -46,18 +51,20 @@ export function confidenceOf(change: ChangeCandidate, context: ConfidenceContext
     if (!Number.isFinite(minutes)) return "landing time unknown";
     if (minutes <= -1) return `${verb} after the ${anchor}`;
     if (minutes <= 0) return `${verb} in the ${anchor} minute`;
-    if (minutes < 1) return `${verb} under a minute before the ${anchor}`;
-    return `${verb} ${durationText(Math.ceil(minutes))} before the ${anchor}`;
+    if (whole < 1) return `${verb} under a minute before the ${anchor}`;
+    return `${verb} ${durationText(whole)} before the ${anchor}`;
   };
+  // Floored, past the float error that makes 29/50 of the failures 57.99…%.
+  const floored = (value: number) => Math.floor(value + 1e-9);
   const version = () => {
     switch (match.kind) {
       case "carries":
       case "faster": {
         const short = match.id.slice(0, 7);
         if (match.kind === "faster" && Number.isFinite(match.ratio)) {
-          return `its version ${short} fails at ${Math.floor(match.ratio * 10) / 10} times the other versions' rate`;
+          return `its version ${short} fails at ${floored(match.ratio * 10) / 10} times the other versions' rate`;
         }
-        return `its version ${short} carries ${Math.floor(match.share * 100)}% of failures`;
+        return `its version ${short} carries ${floored(match.share * 100)}% of failures`;
       }
       case "other":
         return "another version carries the failures";
