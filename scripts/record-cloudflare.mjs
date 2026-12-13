@@ -8,6 +8,7 @@ import {
   MINUTE, WORKER_NAME, FULL_FEATURES, REDUCED_FEATURES, TELEMETRY_KEYS,
   cloudflareReads, credentialProblem, exceptionsBody, safePath, seriesBody, seriesQuery, unknownFields,
 } from "./check-cloudflare.mjs";
+import { NOT_A_CHANGE, SCRIPT_SETTINGS, TAIL_SESSION, auditPath } from "../src/worker/changes/audit-rules.mjs";
 
 const FIXTURE = new URL("../src/worker/signals/fixtures/checkout-5xx.json", import.meta.url);
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -152,9 +153,13 @@ function liveVersion(deployment) {
   return [...list(deployment?.versions)].sort((a, b) => count(b?.percentage) - count(a?.percentage))[0]?.version_id;
 }
 
+/**
+ * A made-up id, numbered at both ends: deploy refs show an id's start, and audit refs its end
+ * (an audit id's start is a timestamp), so each recorded id needs its own of both.
+ */
 function fixtureId(group, index) {
-  const prefix = `${group}${index.toString(16).padStart(6, "0")}`;
-  return `${prefix}0-0000-4000-8000-000000000000`;
+  const number = index.toString(16);
+  return `${group}${number.padStart(6, "0")}0-0000-4000-8000-${group}${number.padStart(11, "0")}`;
 }
 
 async function history(reads, worker, fault, rollback, end) {
@@ -212,16 +217,18 @@ async function history(reads, worker, fault, rollback, end) {
 }
 
 /**
- * An audit entry's uri for this Worker without the account or any id. Script uploads (the bare
- * script path), /content, /deployments and /versions[/id] keep their shape, since the change
- * ranking drops those (plan 1.5); anything else under the script becomes /settings.
+ * An audit entry's uri for this Worker without the account or any id. Paths the change ranking
+ * drops or judges by their shape (NOT_A_CHANGE and SCRIPT_SETTINGS in audit-rules.mjs: uploads,
+ * deployments, versions, tails and the script settings) keep it; anything else under the script
+ * becomes /settings.
  */
 function scriptUri(uri, worker) {
-  const match = typeof uri === "string" && uri.split(/[?#]/, 1)[0].match(/\/workers\/scripts\/([^/]+)(.*)$/);
+  const match = auditPath(uri).match(/\/workers\/scripts\/([^/]+)(.*)$/);
   if (!match || match[1] !== worker) return undefined;
-  const rest = match[2].replace(/\/+$/, "");
-  const kept = /^(?:\/content|\/deployments|\/versions(?:\/[^/]+)?)?$/.test(rest);
-  return `/workers/scripts/${worker}${kept ? rest.replace(/^\/versions\/.+$/, "/versions") : "/settings"}`;
+  const script = `/workers/scripts/${worker}`;
+  const rest = match[2];
+  if (!NOT_A_CHANGE.test(script + rest) && !SCRIPT_SETTINGS.test(script + rest)) return `${script}/settings`;
+  return script + rest.replace(/^\/(versions|tails)\/[^/]+$/, "/$1");
 }
 
 async function recordAudit(reads, worker, fault, end) {
@@ -238,10 +245,18 @@ async function recordAudit(reads, worker, fault, end) {
     const type = entry.resource?.type;
     const product = entry.resource?.product;
     const uri = scriptUri(entry.raw?.uri, worker);
+    // A description is account text and is left out, except a tail session's fixed one, which
+    // the ranking drops an entry without a uri by.
+    const description = typeof entry.action.description === "string" ? entry.action.description.replace(/\s+/g, " ").trim() : "";
     return {
       id: fixtureId(3, index + 1),
       offsetMin: minuteKey(entry.action.time) / MINUTE - fault / MINUTE,
-      action: { type: entry.action.type, time: PLACEHOLDER_TIME, result: entry.action.result === "success" ? "success" : "failure" },
+      action: {
+        type: entry.action.type,
+        time: PLACEHOLDER_TIME,
+        result: entry.action.result === "success" ? "success" : "failure",
+        ...(TAIL_SESSION.test(description) ? { description } : {}),
+      },
       resource: {
         ...(["workers", "dns", "waf", "rulesets"].includes(product) ? { product } : {}),
         ...(["secret", "script", "worker", "route", "dns_record", "ruleset", "settings"].includes(type) ? { type } : {}),

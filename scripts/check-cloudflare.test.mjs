@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkCloudflareAccess, cloudflareReads, parseWorkers } from "./check-cloudflare.mjs";
 import { recordFixture } from "./record-cloudflare.mjs";
+import { NOT_A_CHANGE, SCRIPT_SETTINGS, auditPath, notAChange, shortIds } from "../src/worker/changes/audit-rules.mjs";
 
 const env = {
   CLOUDFLARE_READ_TOKEN: "fake-token-for-tests-only".padEnd(40, "_"),
@@ -232,7 +233,7 @@ test("records minute segments with scrubbed exception and audit metadata", async
   }
 });
 
-test("keeps a recorded audit entry's script upload, deployment, version or settings kind", async () => {
+test("keeps a recorded audit entry's script upload, deployment, version, tail or settings kind", async () => {
   const account = `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}`;
   const uris = [
     `${account}/workers/scripts/acme-checkout`,
@@ -241,6 +242,10 @@ test("keeps a recorded audit entry's script upload, deployment, version or setti
     `${account}/workers/scripts/acme-checkout/versions/${bad}`,
     `${account}/workers/scripts/acme-checkout/secrets`,
     `${account}/workers/scripts/acme-checkout/content/v2`,
+    `${account}/workers/scripts/acme-checkout/tails`,
+    `${account}/workers/scripts/acme-checkout/tails/${bad}`,
+    `${account}/workers/scripts/acme-checkout/script-settings`,
+    `${account}/workers/scripts/acme-checkout/settings`,
   ];
   const fetcher = recordingFetcher(uris.map((uri) => ({
     action: { time: fault, type: "update", result: "success" },
@@ -248,10 +253,11 @@ test("keeps a recorded audit entry's script upload, deployment, version or setti
     raw: { uri },
   })));
   const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher });
-  // The change ranking drops script uploads, deployments and versions by this rule (plan 1.5), so
-  // the replayed entries must fall on the same side of it as the recorded ones.
-  const upload = (uri) => /\/workers\/scripts\/[^/]+(\/content|\/deployments|\/versions(\/[^/]+)?)?$/.test(uri.split("?")[0]);
-  assert.deepEqual(fixture.audit.map((entry) => upload(entry.raw.uri)), uris.map(upload));
+  // The change ranking drops entries that aren't changes, and a script-settings patch right after
+  // a deployment, by these rules, so the replayed entries must fall on the same side of each as
+  // the recorded ones.
+  const sides = (uri) => [NOT_A_CHANGE, SCRIPT_SETTINGS].map((rule) => rule.test(auditPath(uri)));
+  assert.deepEqual(fixture.audit.map((entry) => sides(entry.raw.uri)), uris.map(sides));
   assert.deepEqual(fixture.audit.map((entry) => entry.raw.uri), [
     "/workers/scripts/acme-checkout",
     "/workers/scripts/acme-checkout",
@@ -259,6 +265,35 @@ test("keeps a recorded audit entry's script upload, deployment, version or setti
     "/workers/scripts/acme-checkout/versions",
     "/workers/scripts/acme-checkout/settings",
     "/workers/scripts/acme-checkout/settings",
+    "/workers/scripts/acme-checkout/tails",
+    "/workers/scripts/acme-checkout/tails",
+    "/workers/scripts/acme-checkout/script-settings",
+    "/workers/scripts/acme-checkout/settings",
   ]);
   assert.ok(!JSON.stringify(fixture.audit).includes(bad));
+});
+
+test("keeps a tail session's description, and no other, so the replay drops it too", async () => {
+  const live = ["Start Worker Tail", "Stop Worker Tail", "Updated by owner@example.test"].map((description) => ({
+    action: { time: fault, type: "create", result: "success", description },
+    resource: {},
+  }));
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
+  assert.deepEqual(fixture.audit.map(notAChange), [true, true, false]);
+  assert.deepEqual(fixture.audit.map(({ action }) => action.description), ["Start Worker Tail", "Stop Worker Tail", undefined]);
+  assert.ok(!JSON.stringify(fixture.audit).includes("owner@example.test"));
+});
+
+test("gives each recorded audit entry an id with its own ending, so each gets its own short ref", async () => {
+  const uri = `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}/workers/scripts/acme-checkout/settings`;
+  const fetcher = recordingFetcher(Array.from({ length: 12 }, () => ({
+    action: { time: fault, type: "update", result: "success" },
+    resource: {},
+    raw: { uri },
+  })));
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher });
+  const refs = shortIds(fixture.audit.map(({ id }) => id));
+  assert.equal(new Set(refs).size, 12);
+  // The ranking names an audit entry by the end of its id; lengthening is only for collisions.
+  assert.ok(refs.every((ref) => ref.length === 7), refs.join(", "));
 });

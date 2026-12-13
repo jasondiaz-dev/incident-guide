@@ -1,0 +1,49 @@
+// Which Cloudflare audit-log entries the change ranking leaves out, and how it names the rest
+// (#19). Plain JavaScript, so `npm run record:cloudflare` (scripts/record-cloudflare.mjs) records
+// fixtures by the same rules as src/worker/changes/cloudflare.ts ranks them. Types are in
+// audit-rules.d.mts.
+
+/**
+ * Paths under a Worker script whose entries aren't changes worth a look. Uploads (the script
+ * itself and /content), deployments and versions are listed from the Deployments API already.
+ * Tails (`wrangler tail`, the dashboard's live logs) change nothing: a session is logged as a
+ * create when it starts and a delete when it stops.
+ */
+export const NOT_A_CHANGE = /\/workers\/scripts\/[^/]+(?:\/(?:content|deployments|versions(?:\/[^/]+)?|tails(?:\/[^/]+)?))?$/;
+
+/** A tail session by its description, for an entry without a uri. */
+export const TAIL_SESSION = /^(?:start|stop|delete) worker tail$/i;
+
+/**
+ * The settings outside a version (tail consumers, Logpush, observability, tags), which
+ * `wrangler deploy` patches right after every deployment. Within DEPLOY_SETTINGS_MS after a
+ * deployment of the same Worker the patch is part of that deploy; on its own it is a change.
+ */
+export const SCRIPT_SETTINGS = /\/workers\/scripts\/[^/]+\/script-settings$/;
+export const DEPLOY_SETTINGS_MS = 2 * 60_000;
+
+/** An entry's uri without its query, fragment or trailing slash. */
+export function auditPath(uri) {
+  return typeof uri === "string" ? uri.split(/[?#]/, 1)[0].replace(/\/+$/, "") : "";
+}
+
+/** Whether an audit entry is one of NOT_A_CHANGE's, by its uri, or a tail session by its description. */
+export function notAChange(entry) {
+  const description = entry?.action?.description;
+  return NOT_A_CHANGE.test(auditPath(entry?.raw?.uri)) ||
+    (typeof description === "string" && TAIL_SESSION.test(description.replace(/\s+/g, " ").trim()));
+}
+
+/**
+ * The short ids that name audit entries: the last 7 characters, because an audit id is a UUIDv7,
+ * which starts with its timestamp (the first 7 characters are shared for about 17 minutes) and
+ * ends in random bits. Ids that end alike get longer endings until they differ, so no two listed
+ * entries share a ref.
+ */
+export function shortIds(ids) {
+  return ids.map((id) => {
+    let length = 7;
+    while (ids.some((other) => other !== id && other.slice(-length) === id.slice(-length))) length++;
+    return id.slice(-length);
+  });
+}
