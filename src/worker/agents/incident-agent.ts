@@ -82,6 +82,7 @@ import { judgeChange, judgeContext, JUDGE_MODEL, outcomeFor, type JudgeOutcome }
 import { chatModel, describeChatError } from "../llm/model";
 import { chatInstructions, metricsStatusAdvice, safeTimeZone } from "../llm/prompt";
 import { onlyRepeats } from "../llm/repeated-calls";
+import { sayWhenResolved } from "../llm/resolved-reply";
 import { extractSlack, type SlackMessage, type SlackOperation } from "../llm/slack-extraction";
 import {
   actionItemStated,
@@ -482,6 +483,8 @@ export class IncidentAgent extends Agent<Env, Incident> {
       throw error;
     });
 
+    // Whether this turn can be the one that resolves the incident, so the reply says so (#78).
+    const wasOpen = this.state.status !== "resolved";
     const result = streamText({
       model: chatModel(this.env),
       instructions: chatInstructions(this.state, new Date(), zone),
@@ -529,7 +532,7 @@ export class IncidentAgent extends Agent<Env, Incident> {
 
     let failure: string | null = null;
     const replies = toUIMessageStream({
-      stream: result.stream,
+      stream: sayWhenResolved(result.stream, { wasOpen, record: () => this.state }),
       originalMessages: conversation,
       // Server-side ids, so the saved reply and the one the browser streamed are the same message.
       generateMessageId: () => crypto.randomUUID(),

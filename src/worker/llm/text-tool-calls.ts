@@ -17,7 +17,8 @@ export const TEXT_CALL_FALLBACK = "I couldn't record that just now. Could you sa
 
 /**
  * Shown instead of a call the model wrote out again on a step that can't make calls (#75): the
- * turn already made that call, so nothing was lost and there is nothing to ask again.
+ * turn already made that call, so nothing was lost and there is nothing to ask again. On a web
+ * turn that resolved the incident, IncidentAgent shows the resolve instead (sayWhenResolved, #78).
  */
 export const REPEATED_CALL_REPLY = "Noted.";
 
