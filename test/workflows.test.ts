@@ -4,8 +4,9 @@ import { getAgentByName } from "agents";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IncidentAgent } from "../src/worker/agents/incident-agent";
 import { registerChannel } from "../src/worker/channels/registry";
+import { CHAT_MODEL } from "../src/worker/llm/model";
 import { agent, chat, feed, newId, record, request, settled } from "./app";
-import { fakeWorkersAI, WORKFLOW_REPLIES } from "./fake-ai";
+import { fakeWorkersAI, systemPrompt, type ChatRequest, WORKFLOW_REPLIES } from "./fake-ai";
 
 /**
  * The two Workflows, run by the local Workflows engine against the real agents: IncidentOpenWorkflow
@@ -147,7 +148,7 @@ describe("PostmortemWorkflow", () => {
   });
 
   /** Opens an incident that started 40 minutes ago, was mitigated 10 minutes ago, and resolves it. */
-  async function resolveAnIncident(workspace: string) {
+  async function resolveAnIncident(workspace: string, workflow: Parameters<typeof fakeWorkersAI>[1] = {}) {
     const ai = fakeWorkersAI([
       {
         calls: [
@@ -160,7 +161,7 @@ describe("PostmortemWorkflow", () => {
       { text: "Monitoring." },
       { calls: [{ name: "resolve_incident", args: {} }] },
       { text: "Resolved. Writing the postmortem." },
-    ]);
+    ], workflow);
     const id = newId();
     await chat(id, "Checkout has been failing for 40 minutes", { workspace });
     await settled(id);
@@ -212,6 +213,23 @@ describe("PostmortemWorkflow", () => {
         openActionItems: ["Add an alert on checkout error rate", "Add a canary stage to deploys"],
       }),
     ]);
+  });
+
+  it("never says there are no action items while suggesting some (#74)", async () => {
+    const analysis = WORKFLOW_REPLIES.analysis + "\n- There are no action items listed to prevent similar incidents in the future.";
+    const { id, ai } = await resolveAnIncident(`ws-${crypto.randomUUID()}`, { analysis });
+
+    const state = await settled(id);
+    expect(state.postmortem.status).toBe("done");
+    const markdown = state.postmortem.markdown ?? "";
+    expect(markdown).not.toContain("no action items");
+    expect(markdown).toContain("- Detection was slow.");
+    expect(markdown).toContain("- [ ] Add an alert on checkout error rate");
+    const system = ai.run.mock.calls
+      .filter(([model]) => model === CHAT_MODEL)
+      .map(([, input]) => systemPrompt(input as ChatRequest))
+      .find((text) => text.startsWith("You write blameless incident postmortems"));
+    expect(system).toContain("Action items are suggested in a later step");
   });
 
   it("shows a failed step on the record, and can be started again", async () => {
