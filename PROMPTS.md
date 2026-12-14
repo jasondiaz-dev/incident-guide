@@ -1,13 +1,15 @@
 # Prompt history
 
-AI-assisted coding was used to build this project, and the assignment asks for the prompt history. This file is that record: every prompt given to the coding agent, verbatim, oldest first.
+AI-assisted coding was used to build this project, and the assignment asks for the prompt history. This file is that record: every prompt given to the coding agents, verbatim, oldest first.
 
-- **Agent:** Claude Code (Anthropic), in the Claude desktop app.
-- **How it is recorded:** `.claude/settings.json` registers `tools/log-prompt.mjs` as a `UserPromptSubmit` hook, which appends each prompt to this file the moment it is submitted. Prompts are not edited after the fact.
-- **Left out:** text the app adds on its own: its notices (`<system-reminder>`), the instructions its Create PR button sends (`<create-pr-command>`), CI-monitor notices, and the reports of the agent's own subagents. The hook leaves these out as it logs. Entries logged before it did were cleaned up once, on 2026-12-03, at the project owner's request after review on PR #32. Entries that held nothing else were removed, and no typed prompt was changed.
-- **Exceptions:** a few prompts came from sessions started outside this project folder, where the hook is not loaded, and were copied in by hand, verbatim: those from session `a6d67039`, which began before the folder existed (times approximate), the two from session `1fe685b1`, which set up the demo Slack workspace and Jira site (times from that session's transcript), and those from session `d53a994e`, which set up automatic pull request reviews across all of the author's repositories (times from that session's transcript).
+- **Agents:** Claude Code (Anthropic), in the Claude desktop app, did most of the work. Codex (OpenAI), in the Codex desktop app, built PRs #45 to #51 and answered the review comments on PR #52, from 2026-12-04 to 2026-12-06.
+- **How it is recorded:** `.claude/settings.json` registers `tools/log-prompt.mjs` as a `UserPromptSubmit` hook, which appends each Claude Code prompt to this file the moment it is submitted. Codex has no such hook, so the prompts typed in Codex were copied in by hand from its session file, verbatim, and placed at their own times. Their headings say "Codex session". One of them was only a pasted screenshot, shown as `[screenshot]`.
+- **Edits:** prompts are not edited after the fact, with one exception. On 2026-12-14, at the project owner's request, private details were replaced with placeholders: a Jira site address and a Slack workspace domain (2026-12-03 20:57), a Cloudflare account id (2026-12-14 03:50) and two workspace share links (2026-12-13 19:41 and 19:44).
+- **Left out:** text the app adds on its own: its notices (`<system-reminder>`, notes about side sessions), the instructions its Create PR button sends (`<create-pr-command>`), CI-monitor notices, messages between sessions, the brief a session writes for a session it starts, and the reports of the agent's own subagents. Instructions the agent wrote for other models it handed work to (Codex, Ollama, DeepSeek) were not typed by a person and are not logged either. The hook leaves these out as it logs. Some got through before it knew them and were removed by hand: on 2026-12-03, at the project owner's request after review on PR #32 (entries that held nothing else were removed, and no typed prompt was changed), and on 2026-12-14 (12 notices, messages and briefs). Two prompts about an unrelated job search, typed on 2026-12-14 in a session started from this folder, were removed then too.
+- **Exceptions:** a few prompts came from sessions started outside this project folder, where the hook is not loaded, and were copied in by hand, verbatim: those from session `a6d67039`, which began before the folder existed (times approximate), the two from session `1fe685b1`, which set up the demo Slack workspace and Jira site (times from that session's transcript), and those from session `d53a994e`, which set up automatic pull request reviews across all of the author's repositories (times from that session's transcript). One entry, 2026-12-03 04:27 (session `8242f9b9`, "keep going"), was typed in a session for another project that had been started in this folder by mistake. It is kept as logged.
 
 ---
+
 
 ### 2026-12-01 16:35 UTC (approx.) · session `a6d67039`
 
@@ -439,9 +441,9 @@ Next issue
 ### 2026-12-03 20:57 UTC · session `f5da5245`
 
 ```text
-Jira: https://jasonmatthewdiaz.atlassian.net/jira/software/projects/INC/boards/2?filter=&groupBy=none
+Jira: https://<jira-site>.atlassian.net/jira/software/projects/INC/boards/2?filter=&groupBy=none
 
-Slack: incidentguidedemo.slack.com
+Slack: <workspace>.slack.com
 ```
 
 ### 2026-12-03 21:02 UTC · session `f5da5245`
@@ -731,4 +733,401 @@ Use my own accounts
 
 ```text
 Not now
+```
+
+### 2026-12-04 18:05 UTC · session `d98082f2`
+
+```text
+They've joined
+```
+
+### 2026-12-04 18:11 UTC · session `f5da5245`
+
+```text
+Jira and Slack are connected, lets move onto the next issue
+```
+
+### 2026-12-04 18:17 UTC · session `f5da5245`
+
+```text
+Try again
+```
+
+### 2026-12-04 18:21 UTC · Codex session `01a2424a`
+
+```text
+Let's pick up from where Claude left off.  You can see open issues here: [https://github.com/tacomaboy/cf_ai_incident_guide/issues](https://github.com/tacomaboy/cf_ai_incident_guide/issues)
+Start with issue 15
+```
+
+### 2026-12-04 18:46 UTC · Codex session `01a2424a`
+
+```text
+Open a PR for review, once it passes, and no more PR comments, merge and deploy it to cloudflare
+```
+
+### 2026-12-04 19:26 UTC · Codex session `01a2424a`
+
+```text
+Claude is out of tokens for now, so if we are clear, lets move on to issue 16
+```
+
+### 2026-12-04 20:18 UTC · Codex session `01a2424a`
+
+```text
+continue
+```
+
+### 2026-12-04 20:24 UTC · Codex session `01a2424a`
+
+```text
+Create a PR
+```
+
+### 2026-12-04 20:48 UTC · Codex session `01a2424a`
+
+```text
+There are comments on the PR
+```
+
+### 2026-12-04 21:04 UTC · Codex session `01a2424a`
+
+```text
+Go ahead and merge it
+```
+
+### 2026-12-04 21:08 UTC · Codex session `01a2424a`
+
+```text
+[screenshot]
+```
+
+### 2026-12-04 21:24 UTC · Codex session `01a2424a`
+
+```text
+Is it deployed?  Am I clear to test?
+```
+
+### 2026-12-04 21:25 UTC · Codex session `01a2424a`
+
+```text
+is the hotfix deployment in progress?
+```
+
+### 2026-12-04 21:29 UTC · Codex session `01a2424a`
+
+```text
+I don't see a PR for this
+```
+
+### 2026-12-04 21:30 UTC · Codex session `01a2424a`
+
+```text
+You should always create a PR when making a fix and after confirming with me.  The PR should be merged automatically once it passes review and build.
+```
+
+### 2026-12-04 21:50 UTC · Codex session `01a2424a`
+
+```text
+Individuals joining the service portal should be automatically added to the slack channel, and added as watching on the Jira ticke
+```
+
+### 2026-12-05 01:48 UTC · Codex session `01a2424a`
+
+```text
+continue
+```
+
+### 2026-12-05 15:21 UTC · Codex session `01a2424a`
+
+```text
+open it
+```
+
+### 2026-12-05 15:29 UTC · Codex session `01a2424a`
+
+```text
+The user's name needs to be set from the main page (as if there were a login)
+```
+
+### 2026-12-05 15:33 UTC · Codex session `01a2424a`
+
+```text
+Create a PR
+```
+
+### 2026-12-05 15:44 UTC · Codex session `01a2424a`
+
+```text
+Main page also needs 5 second polling to reflect new Incidents occurring.  Users who are "called out" should see a red alert indicating they need to join.
+```
+
+### 2026-12-05 15:47 UTC · Codex session `01a2424a`
+
+```text
+New Incidents are not currently showing up on other users main pages.
+```
+
+### 2026-12-05 15:53 UTC · Codex session `01a2424a`
+
+```text
+PR
+```
+
+### 2026-12-05 16:46 UTC · Codex session `01a2424a`
+
+```text
+I also want to set my email address from the main page (simulate a login)
+```
+
+### 2026-12-05 16:57 UTC · Codex session `01a2424a`
+
+```text
+Continue
+```
+
+### 2026-12-05 17:03 UTC · session `f5da5245`
+
+```text
+Codex has been working while credits reset for Claude.  Codex is currently working on adding an email address to the main page.  When that is done, work on Issue #17.  We can close Issues 9 and 10, since these are rules, and not issues.
+```
+
+### 2026-12-05 17:03 UTC · Codex session `01a2424a`
+
+```text
+Create the PR when ready
+```
+
+### 2026-12-06 00:03 UTC · session `f5da5245`
+
+```text
+Turn on Auto-fix
+```
+
+### 2026-12-06 00:44 UTC · session `f5da5245`
+
+```text
+Check and merge
+```
+
+### 2026-12-06 02:11 UTC · Codex session `01a2424a`
+
+```text
+There are some comments on [https://github.com/tacomaboy/cf_ai_incident_guide/pull/52](https://github.com/tacomaboy/cf_ai_incident_guide/pull/52)
+```
+
+### 2026-12-06 15:37 UTC · session `45cec37a`
+
+```text
+Turn on Auto-fix
+```
+
+### 2026-12-06 15:47 UTC · session `f5da5245`
+
+```text
+Lets add a new issue to address this, we can merge and then track.  The issue should add a judge model to the mix, and if the confidence score of the judge is greater than 90%, the agent can proceed.  If the confidence is between 50 and 90, the user will be shown a confirmation button.  If it is below 50%, the agent must ask the users.
+```
+
+### 2026-12-06 15:47 UTC · session `f5da5245`
+
+```text
+I don't want to get too hung up on wording issues - we will add in evals as well to alleviate some of this.
+```
+
+### 2026-12-06 15:48 UTC · session `f5da5245`
+
+```text
+I am referring to PR 56
+```
+
+### 2026-12-06 15:54 UTC · session `f5da5245`
+
+```text
+Yes, update #54
+```
+
+### 2026-12-06 16:40 UTC · session `2e84629f`
+
+```text
+Merge it for me
+```
+
+### 2026-12-06 16:42 UTC · session `f5da5245`
+
+```text
+lets move onto the next issue - Issue 19.
+```
+
+### 2026-12-06 16:43 UTC · session `f5da5245`
+
+```text
+leverage codex agents as well
+```
+
+### 2026-12-06 20:55 UTC · session `f5da5245`
+
+```text
+keep going, open the PR when reviews pass
+```
+
+### 2026-12-06 21:31 UTC · session `f5da5245`
+
+```text
+status?
+```
+
+### 2026-12-07 03:39 UTC · session `f5da5245`
+
+```text
+Lets work on Issue #57, then once that is merged, #19 and then #20
+```
+
+### 2026-12-07 21:17 UTC · session `f5da5245`
+
+```text
+Lets pause things and stop the local LLM so I can use the CPU/GPU for other things at the moment.
+```
+
+### 2026-12-07 23:29 UTC · session `f5da5245`
+
+```text
+Continue
+```
+
+### 2026-12-08 02:03 UTC · session `f5da5245`
+
+```text
+Fix them first
+```
+
+### 2026-12-08 14:10 UTC · session `f5da5245`
+
+```text
+Summary of where we are now.
+```
+
+### 2026-12-08 14:32 UTC · session `f5da5245`
+
+```text
+Is issue 19 done?
+```
+
+### 2026-12-08 14:35 UTC · session `f5da5245`
+
+```text
+okay, go ahead and move on to 20.  Lean heavily on local llm.  Create an acme-checkout github repo and deploy the checkout workers to cloudflare.
+```
+
+### 2026-12-08 15:22 UTC · session `f5da5245`
+
+```text
+Yes, build them
+```
+
+### 2026-12-08 19:11 UTC · session `f5da5245`
+
+```text
+lets come to a pause point for this
+```
+
+### 2026-12-08 20:14 UTC · session `f5da5245`
+
+```text
+Stop it
+```
+
+### 2026-12-13 17:37 UTC · session `f5da5245`
+
+```text
+Where are we on this project?  There have been some updates.  Also, check to make sure you are using Ensemble
+```
+
+### 2026-12-13 17:40 UTC · session `f5da5245`
+
+```text
+Run the live checks
+```
+
+### 2026-12-13 19:38 UTC · session `f5da5245`
+
+```text
+https://cf-ai-incident-guide.jmdiaz.workers.dev/incidents/79bcbbb5-8c94-4f41-9f94-badf13200876
+```
+
+### 2026-12-13 19:41 UTC · session `f5da5245`
+
+```text
+Workspace link: https://cf-ai-incident-guide.jmdiaz.workers.dev/?workspace=<token>
+```
+
+### 2026-12-13 19:44 UTC · session `f5da5245`
+
+```text
+When I go to https://cf-ai-incident-guide.jmdiaz.workers.dev/?workspace=<token>, I see this "shared workspace is unavailable"
+```
+
+### 2026-12-13 19:48 UTC · session `f5da5245`
+
+```text
+done, secret is set
+```
+
+### 2026-12-13 19:53 UTC · session `f5da5245`
+
+```text
+The Guide was unable to find a Jira ticket when I asked from Slack.  Also, in the slack channel that was opened - it did not automatically attach the Jira ticket
+```
+
+### 2026-12-13 19:57 UTC · session `f5da5245`
+
+```text
+I would also like to attach a confidence level to the suggested fixes
+```
+
+### 2026-12-13 19:58 UTC · session `f5da5245`
+
+```text
+Yes sorry, I meant "Worth a look".
+```
+
+### 2026-12-13 20:07 UTC · session `f5da5245`
+
+```text
+Yes, require metrics for High, as well as a github commit link and suggested fix if available.
+```
+
+### 2026-12-13 23:11 UTC · session `f5da5245`
+
+```text
+Check and merge
+```
+
+### 2026-12-14 03:34 UTC · session `f5da5245`
+
+```text
+I'll save it myself
+```
+
+### 2026-12-14 03:47 UTC · session `f5da5245`
+
+```text
+outcome doesn't seem to work, can I use status?
+```
+
+### 2026-12-14 03:50 UTC · session `f5da5245`
+
+```text
+https://dash.cloudflare.com/<account>/observability/queries/qqwz2g9plh1v46sa7wn5nf45/events?time=2026-12-13T06:00:00Z/2026-12-14T05:59:59Z&calculations=%5B%5D&datasets=%5B%5D&filters=%5B%7B%22id%22%3A%22filter%22%2C%22key%22%3A%22%24metadata.error%22%2C%22type%22%3A%22string%22%2C%22operation%22%3A%22exists%22%7D%5D&filterCombination=%22and%22
+```
+
+### 2026-12-14 14:16 UTC · session `f5da5245`
+
+```text
+Work on #68
+```
+
+### 2026-12-14 16:39 UTC · session `f5da5245`
+
+```text
+That leaves issue 11.  The url was already submitted, but I want to review the readme.md and the prompts.md.  The readme.md should have the latest changes, including architecture, decisions made, and a how to section for users to test this.
 ```

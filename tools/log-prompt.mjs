@@ -9,13 +9,16 @@ import { fileURLToPath } from 'node:url';
 try {
   const data = JSON.parse(readFileSync(0, 'utf8'));
   // Text the app writes on its own arrives through this hook too, and nobody typed it: notices
-  // (<system-reminder>), the Create PR button's instructions (<create-pr-command>) and CI-monitor
-  // notices are dropped, as are whole messages that are subagent reports.
+  // (<system-reminder>), the Create PR button's instructions (<create-pr-command>), CI-monitor
+  // notices and notes about side sessions are dropped. So are whole messages that are subagent
+  // reports, messages from another session, and the brief a session writes for one it starts.
   const prompt = String(data.prompt ?? '')
-    .replace(/<(system-reminder|create-pr-command|ci-monitor-event)>[\s\S]*?<\/\1>/g, '')
+    .replace(/<(system-reminder|create-pr-command|ci-monitor-event|side-sessions-event)>[\s\S]*?<\/\1>/g, '')
     .trim();
-  const fromSubagent = /^<(agent-message|task-notification)[\s>]/.test(prompt);
-  if (prompt && !fromSubagent) {
+  const notTyped =
+    /^<(agent-message|task-notification|cross-session-message|side-sessions-event)[\s>]/.test(prompt) ||
+    /^(Task|Background) \(from the session that started this one\):/.test(prompt);
+  if (prompt && !notTyped) {
     const root = join(dirname(fileURLToPath(import.meta.url)), '..');
     // Fence with one more backtick than the longest run inside the prompt, so code in it can't break out.
     const longest = Math.max(2, ...[...prompt.matchAll(/`+/g)].map((m) => m[0].length));
