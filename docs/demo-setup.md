@@ -229,7 +229,10 @@ npm run demo:fix
 | Metrics (requests, errors, CPU, per version) | https://dash.cloudflare.com/?to=/:account/workers/services/view/acme-checkout/production/metrics |
 | Deployments and versions | https://dash.cloudflare.com/?to=/:account/workers/services/view/acme-checkout/production/deployments |
 | Logs | https://dash.cloudflare.com/?to=/:account/workers/services/view/acme-checkout/production/observability/logs |
+| Saved logs query: the failing checkouts (errors only; set the time range to the run) | https://dash.cloudflare.com/?to=/:account/observability/queries/qqwz2g9plh1v46sa7wn5nf45 |
 | Audit log | https://dash.cloudflare.com/?to=/:account/audit-log |
+
+The saved query keeps events that have an error. In the 2026-12-13 run it showed 279: the 93 failed requests (invocation events, `$workers.outcome` = `exception`) and two "Payment gateway timed out after 400ms" log lines for each. To see one event per failed request, filter on `$workers.event.request.url` includes `/checkout` and `$workers.outcome` = `exception`. Don't filter on `$workers.event.request.path`: requests through `acme-traffic`'s service binding carry only the URL on their invocation event, so that filter keeps just the Worker's own log lines, which have no outcome. The Worker's own `status` field doesn't work either, because a request that throws never logs one.
 
 **6. Rehearsing it.**
 
