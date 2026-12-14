@@ -318,3 +318,18 @@ describe("the Cloudflare metrics in the prompt (#19)", () => {
     );
   });
 });
+
+describe("a resolved incident in the prompt (#78)", () => {
+  it("says a resolved incident is over, and asks for a commander or a severity only while it is open", () => {
+    const prompt = chatInstructions(blankIncident("inc"), new Date("2026-12-14T10:00:00Z"), "UTC");
+    expect(prompt).toContain("While the incident is open and nobody is incident commander");
+    expect(prompt).toContain("While the incident is open and severity isn't set, suggest one so they can confirm it");
+    expect(prompt).toContain(
+      "Once the record's status is resolved, the incident is over: don't call set_status, and don't ask about severity, roles, impact or status updates.",
+    );
+    // "Noted." stays open to a resolved incident that never got a severity or a commander.
+    expect(prompt).toContain(
+      'Reply "Noted." only when the record already has a severity and a commander, confirmed or awaiting confirmation, or the incident is resolved.',
+    );
+  });
+});

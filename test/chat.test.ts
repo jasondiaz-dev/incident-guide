@@ -1,9 +1,10 @@
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ActivityItem } from "../src/shared/incident";
 import type { IncidentAgent } from "../src/worker/agents/incident-agent";
 import { TEXT_CALL_FALLBACK } from "../src/worker/llm/text-tool-calls";
 import { agent, chat, feed, newClient, newId, postChat, record, request, sampleSuspects, settled, WORKSPACE } from "./app";
-import { fakeWorkersAI } from "./fake-ai";
+import { fakeWorkersAI, type ModelReply } from "./fake-ai";
 
 /**
  * The IncidentAgent through its chat: opening an incident, the record tools the model calls,
@@ -13,6 +14,16 @@ import { fakeWorkersAI } from "./fake-ai";
 afterEach(() => vi.restoreAllMocks());
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+/** The Guide's latest reply in the feed. */
+const lastGuide = async (id: string) => (await feed(id)).filter((line) => line.startsWith("guide:")).at(-1);
+
+/** The text parts of the Guide's latest reply, as saved: the feed joins them with spaces. */
+async function lastGuideTexts(id: string): Promise<string[] | undefined> {
+  const items = await inside(id, (instance) => (instance as unknown as { activity: { latest(limit: number): ActivityItem[] } }).activity.latest(500));
+  const reply = items.filter((item) => item.type === "message" && item.source === "guide").at(-1);
+  return reply?.type === "message" ? reply.message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])) : undefined;
+}
 
 /** Runs code inside the incident's agent, as the agent. */
 async function inside<T>(id: string, run: (instance: IncidentAgent) => T | Promise<T>): Promise<T> {
@@ -140,6 +151,8 @@ describe("chat turns", () => {
     const state = await settled(id);
     expect(state.status).toBe("investigating");
     expect(state.postmortem.status).toBe("none");
+    // A refused resolve leaves the reply as the model wrote it (#78).
+    expect(await lastGuide(id)).toBe("guide: Shall I resolve it?");
   });
 
   it("answers one message at a time", async () => {
@@ -215,6 +228,115 @@ describe("chat turns", () => {
     // The comms event, a read, its repeat, then the reply, which is offered no tools to call.
     expect(ai.chats.length - before).toBe(4);
     expect(ai.chats.at(-1)?.tools ?? []).toEqual([]);
+  });
+});
+
+describe("a turn that resolves the incident (#78)", () => {
+  const MESSAGE = "Errors have stopped and checkout is healthy. Resolve the incident.";
+  /** The sentence code writes: the incident's key and where the postmortem is. */
+  const sentence = (n: number) =>
+    expect.stringMatching(
+      new RegExp(
+        `^INC-${n} is resolved\\. The postmortem draft is (being written and will appear under Postmortem in the record|ready, under Postmortem in the record)\\.$`,
+      ),
+    );
+
+  /** An open incident with no commander yet, as INC-2 was on the live app. */
+  async function openWithoutCommander(turns: ModelReply[]) {
+    const ai = fakeWorkersAI([{ text: "Who is running the incident?" }, ...turns]);
+    const id = newId();
+    await chat(id, "Checkout is failing", { author: "Sam" });
+    await settled(id);
+    return { ai, id };
+  }
+
+  it("says the incident is resolved instead of a bare Noted. (INC-2, live turn)", async () => {
+    // As Llama 3.3 did live: it resolved, tried the status (refused, as it was resolved), then said "Noted.".
+    const { ai, id } = await openWithoutCommander([
+      { calls: [{ name: "resolve_incident", args: {} }] },
+      { calls: [{ name: "set_status", args: { status: "monitoring" } }] },
+      { text: "Noted." },
+    ]);
+
+    const reply = await chat(id, MESSAGE, { author: "Sam" });
+
+    const state = await settled(id);
+    expect(state.status).toBe("resolved");
+    expect(reply.body).toContain(`INC-${state.number} is resolved.`);
+    expect(reply.body).not.toContain('"delta":"Noted."');
+    expect(await lastGuideTexts(id)).toEqual([sentence(state.number)]);
+    expect(await feed(id)).toContain("notice: Writing the postmortem. Its steps show under Postmortem in the record.");
+    expect(ai.unused()).toBe(0);
+  });
+
+  it("says it when the reply step writes a repeated call out (#75 middleware path)", async () => {
+    const monitoring = { calls: [{ name: "set_status", args: { status: "monitoring" } }] };
+    const { ai, id } = await openWithoutCommander([{ calls: [{ name: "resolve_incident", args: {} }] }, monitoring, monitoring, monitoring]);
+    const before = ai.chats.length;
+
+    const reply = await chat(id, MESSAGE, { author: "Sam" });
+
+    const state = await settled(id);
+    // The resolve, the status, its repeat, then the reply step with no tools, where the fake writes
+    // the call out and the middleware makes it "Noted.".
+    expect(ai.chats.length - before).toBe(4);
+    expect(ai.chats.at(-1)?.tools ?? []).toEqual([]);
+    expect(reply.body).not.toContain(TEXT_CALL_FALLBACK);
+    expect(reply.body).not.toContain('"delta":"Noted."');
+    expect(await lastGuideTexts(id)).toEqual([sentence(state.number)]);
+  });
+
+  it("drops the Guide's own words about the resolve and the postmortem, which the sentence says", async () => {
+    const { id } = await openWithoutCommander([
+      { calls: [{ name: "resolve_incident", args: {} }] },
+      { text: "Resolved. Writing the postmortem." },
+    ]);
+
+    await chat(id, "Resolve the incident.", { author: "Sam" });
+
+    const state = await settled(id);
+    expect(await lastGuideTexts(id)).toEqual([sentence(state.number)]);
+  });
+
+  it("keeps the Guide's other words whole, after the sentence", async () => {
+    const list = "Next steps:\n1. Update the status page.\n2. Thank the team.";
+    const { id } = await openWithoutCommander([{ calls: [{ name: "resolve_incident", args: {} }] }, { text: list }]);
+
+    await chat(id, "Resolve the incident.", { author: "Sam" });
+
+    const state = await settled(id);
+    expect(await lastGuideTexts(id)).toEqual([sentence(state.number), list]);
+  });
+
+  it("leaves the Guide's words from the response that resolved, which streamed before the resolve, ahead of the sentence", async () => {
+    const { id } = await openWithoutCommander([
+      { text: "Resolving it now.", calls: [{ name: "resolve_incident", args: {} }] },
+      { text: "Noted." },
+    ]);
+
+    await chat(id, "Resolve the incident.", { author: "Sam" });
+
+    const state = await settled(id);
+    expect(await lastGuideTexts(id)).toEqual(["Resolving it now.", sentence(state.number)]);
+  });
+
+  it("leaves the reply alone on a turn that began with the incident already resolved", async () => {
+    const { id } = await openWithoutCommander([
+      { calls: [{ name: "resolve_incident", args: {} }] },
+      { text: "Noted." },
+      // Asked again: resolve_incident answers ok: true, "already resolved", but this turn didn't resolve it.
+      { calls: [{ name: "resolve_incident", args: {} }] },
+      { text: "Noted." },
+    ]);
+    await chat(id, "Resolve the incident.", { author: "Sam" });
+    const state = await settled(id);
+    expect(await lastGuideTexts(id)).toEqual([sentence(state.number)]);
+
+    const reply = await chat(id, "Resolve the incident.", { author: "Sam" });
+
+    await settled(id);
+    expect(reply.body).toContain("The incident was already resolved.");
+    expect(await lastGuideTexts(id)).toEqual(["Noted."]);
   });
 });
 
