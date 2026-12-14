@@ -8,7 +8,7 @@ import {
   MINUTE, WORKER_NAME, FULL_FEATURES, REDUCED_FEATURES, TELEMETRY_KEYS,
   cloudflareReads, credentialProblem, exceptionsBody, requestPath, seriesBody, seriesQuery, unknownFields,
 } from "./check-cloudflare.mjs";
-import { ACCOUNT_SCOPES, NOT_A_CHANGE, TAIL_SESSION, accountNotAChange, auditPath, auditWorker, deploySettings } from "../src/worker/changes/audit-rules.mjs";
+import { ACCOUNT_SCOPES, NOT_A_CHANGE, TAIL_SESSION, accountNotAChange, auditPath, auditWorker, deploySettings, notAChange } from "../src/worker/changes/audit-rules.mjs";
 import { logTime } from "../src/worker/signals/log-time.mjs";
 
 const FIXTURE = new URL("../src/worker/signals/fixtures/checkout-5xx-recorded.json", import.meta.url);
@@ -237,22 +237,33 @@ function scriptUri(uri, worker) {
   return script + rest.replace(/^\/(versions|tails)\/[^/]+$/, "/$1");
 }
 
-/** The `limit` entries nearest `fault` (ties go to the earlier one), newest first. Each time is parsed once. */
-function nearestToFault(entries, fault, limit) {
-  return entries.map((entry) => ({ entry, time: Date.parse(entry.action.time) }))
-    .sort((a, b) => Math.abs(a.time - fault) - Math.abs(b.time - fault) || a.time - b.time)
-    .slice(0, limit)
-    .sort((a, b) => b.time - a.time)
-    .map(({ entry }) => entry);
+/**
+ * The entries nearest `fault` (ties go to the earlier one) up to the `limit`th that `counts`,
+ * newest first. Entries `counts` rejects are kept on the way without using up the limit. Each time
+ * is parsed once.
+ */
+function nearestToFault(entries, fault, limit, counts = () => true) {
+  const near = entries.map((entry) => ({ entry, time: Date.parse(entry.action.time) }))
+    .sort((a, b) => Math.abs(a.time - fault) - Math.abs(b.time - fault) || a.time - b.time);
+  const picked = [];
+  let counted = 0;
+  for (const item of near) {
+    if (counted === limit) break;
+    picked.push(item);
+    if (counts(item.entry)) counted++;
+  }
+  return picked.sort((a, b) => b.time - a.time).map(({ entry }) => entry);
 }
 
 /**
- * The audit log from 6 hours before the fault: the 20 entries nearest the fault that the ranking
- * can consider (newest first), so not views or another Worker's entries, named as the ranking names
- * them (auditWorker). An entry that names no Worker is kept when its scope is one of ACCOUNT_SCOPES
- * (or it has none) and it isn't an account call that changes nothing (accountNotAChange: reads
- * Cloudflare logs as creates, a deploy's asset upload or Workflows), which the replay, given no uri
- * for such an entry, couldn't leave out by itself. `deployed` is every
+ * The audit log from 6 hours before the fault, newest first: the entries nearest the fault the
+ * ranking can consider, up to the 20th it would list. So not views, not another Worker's entries
+ * (named as the ranking names them, by auditWorker), not an account call that changes nothing
+ * (accountNotAChange: reads Cloudflare logs as creates, a deploy's asset upload or Workflows, which
+ * the replay, given no uri for them, couldn't leave out by itself), and not an entry that names no
+ * Worker in a scope other than ACCOUNT_SCOPES. Entries the ranking drops itself (uploads,
+ * deployments, versions, tails, failures) are recorded in shape but don't count toward the 20, so
+ * they can't crowd out a change a live scan would list. `deployed` is every
  * deployment's time, recorded or not: the settings, subdomain and schedules writes of a deploy (a
  * rehearsal's, the rollback's) are left out here, by the times to the second, since the fixture
  * keeps only two deployments for the replay to judge by.
@@ -265,21 +276,25 @@ async function recordAudit(reads, worker, fault, end, deployed) {
   const kept = list(audit).filter((entry) => {
     const time = Date.parse(entry?.action?.time);
     if (!Number.isFinite(time) || !["create", "update", "delete"].includes(entry.action.type)) return false;
+    // Before naming, in the ranking's order: a call that changes nothing is dropped whoever it names.
+    if (accountNotAChange(entry)) return false;
     const named = auditWorker(entry);
     if (named && named !== worker) return false;
     const scope = typeof entry.resource?.scope === "string" ? entry.resource.scope.trim().toLowerCase() : "";
-    if (!named && ((scope && !ACCOUNT_SCOPES.includes(scope)) || accountNotAChange(entry))) return false;
+    if (!named && scope && !ACCOUNT_SCOPES.includes(scope)) return false;
     return !deploySettings(entry, deployed);
   });
-  return nearestToFault(kept, fault, 20).map((entry, index) => {
+  const listed = (entry) => entry.action.result === "success" && !notAChange(entry);
+  return nearestToFault(kept, fault, 20, listed).map((entry, index) => {
     const type = entry.resource?.type;
     const product = entry.resource?.product;
     const uri = scriptUri(entry.raw?.uri, worker);
     // An entry named by its resource, or by a services path, gets a resource the replay names it by.
     const byResource = !uri && auditWorker(entry) === worker;
-    // A description is account text and is left out, except a tail session's fixed one, which
-    // the ranking drops an entry without a uri by.
-    const description = typeof entry.action.description === "string" ? entry.action.description.replace(/\s+/g, " ").trim() : "";
+    // A description is account text and is left out, except a tail session's, which the ranking
+    // drops an entry without a uri by. A tail's end names its Worker: always this one's here.
+    const described = typeof entry.action.description === "string" ? entry.action.description.replace(/\s+/g, " ").trim() : "";
+    const description = TAIL_SESSION.test(described) ? described.replace(/^(finished tailing logs for script ).+$/i, `$1${worker}`) : "";
     return {
       id: fixtureId(3, index + 1),
       offsetMin: minuteKey(entry.action.time) / MINUTE - fault / MINUTE,
@@ -287,7 +302,7 @@ async function recordAudit(reads, worker, fault, end, deployed) {
         type: entry.action.type,
         time: PLACEHOLDER_TIME,
         result: entry.action.result === "success" ? "success" : "failure",
-        ...(TAIL_SESSION.test(description) ? { description } : {}),
+        ...(description ? { description } : {}),
       },
       resource: byResource ? { product: "workers", type: "script", id: worker } : {
         ...(["workers", "dns", "waf", "rulesets"].includes(product) ? { product } : {}),

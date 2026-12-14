@@ -422,14 +422,28 @@ test("keeps the 20 audit entries nearest the fault, the earlier one on a tie, ne
 });
 
 test("keeps a tail session's description, and no other, so the replay drops it too", async () => {
-  const live = ["Start Worker Tail", "Stop Worker Tail", "Finished tailing logs for script acme-checkout", "Updated by owner@example.test"].map((description) => ({
+  const live = [
+    "Start Worker Tail",
+    "Stop Worker Tail",
+    "Finished tailing logs for script acme-checkout",
+    "Finished tailing logs for script billing-internal",
+    "Updated by owner@example.test",
+  ].map((description) => ({
     action: { time: fault, type: "create", result: "success", description },
     resource: {},
   }));
   const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
-  assert.deepEqual(fixture.audit.map(notAChange), [true, true, true, false]);
-  assert.deepEqual(fixture.audit.map(({ action }) => action.description), ["Start Worker Tail", "Stop Worker Tail", "Finished tailing logs for script acme-checkout", undefined]);
+  assert.deepEqual(fixture.audit.map(notAChange), [true, true, true, true, false]);
+  // A tail's end names its Worker; the recorder never writes another Worker's name.
+  assert.deepEqual(fixture.audit.map(({ action }) => action.description), [
+    "Start Worker Tail",
+    "Stop Worker Tail",
+    "Finished tailing logs for script acme-checkout",
+    "Finished tailing logs for script acme-checkout",
+    undefined,
+  ]);
   assert.ok(!JSON.stringify(fixture.audit).includes("owner@example.test"));
+  assert.ok(!JSON.stringify(fixture.audit).includes("billing-internal"));
 });
 
 test("gives each recorded audit entry an id with its own ending, so each gets its own short ref", async () => {
@@ -491,7 +505,39 @@ test("records an account change scoped \"accounts\", not the reads, asset upload
     { action: { time: at(-8), type: "create", result: "success", description: "Create Token" }, resource: { scope: "user", type: "tokens" }, raw: { uri: "/user/tokens" } },
     { action: { time: at(-9), type: "update", result: "success" }, resource: { scope: "accounts", product: "workers", type: "worker_script", id: "acme-checkout" }, raw: { uri: `${account}/workers/services/acme-checkout/environments/production` } },
     { action: { time: at(-10), type: "update", result: "success" }, resource: { product: "workers", type: "script", id: "acme-cart" } },
+    { action: { time: at(-11), type: "create", result: "success", description: "List keys" }, resource: { scope: "accounts" }, raw: { uri: `${account}/workers/observability/telemetry/keys` } },
+    { action: { time: at(-12), type: "create", result: "success", description: "Save query" }, resource: { scope: "accounts" }, raw: { uri: `${account}/workers/observability/queries` } },
+    // A read that names this Worker by its resource: the ranking drops it by its uri, which the recorder doesn't keep.
+    { action: { time: at(-13), type: "create", result: "success", description: "Run a query" }, resource: { scope: "accounts", product: "workers", type: "script", id: "acme-checkout" }, raw: { uri: `${account}/workers/observability/telemetry/query` } },
+    // A tail's end, as Cloudflare logs it: no uri, the Worker as the resource.
+    { action: { time: at(-14), type: "update", result: "success", description: "Finished tailing logs for script acme-checkout" }, resource: { product: "workers", type: "script", id: "acme-checkout" } },
   ];
   const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
-  assert.deepEqual(fixture.audit.map(({ offsetMin, action, resource, raw }) => [offsetMin, action.type, resource, raw?.uri]), [[-1, "create", {}, undefined], [-7, "delete", {}, undefined], [-9, "update", { product: "workers", type: "script", id: "acme-checkout" }, undefined]]);
+  const script = { product: "workers", type: "script", id: "acme-checkout" };
+  assert.deepEqual(fixture.audit.map(({ offsetMin, action, resource, raw }) => [offsetMin, action.type, resource, raw?.uri]), [
+    [-1, "create", {}, undefined],
+    [-7, "delete", {}, undefined],
+    [-9, "update", script, undefined],
+    [-14, "update", script, undefined],
+  ]);
+  // The replay drops the tail's end by its description.
+  assert.deepEqual(fixture.audit.map(notAChange), [false, false, false, true]);
+});
+
+test("doesn't count entries the ranking drops itself toward the 20 it records, so they can't crowd out a change (#68)", async () => {
+  const at = (minute) => new Date(Date.parse(fault) + minute * 60_000).toISOString();
+  const live = [
+    // At the fault: tails starting, the bad deploy's version and a failed write. The replay drops each.
+    ...Array.from({ length: 4 }, () => ({ action: { time: fault, type: "create", result: "success", description: "Start Worker Tail" }, resource: {} })),
+    { action: { time: fault, type: "create", result: "success" }, resource: { product: "workers", type: "script", id: "acme-checkout" }, raw: { uri: `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}/workers/scripts/acme-checkout/versions` } },
+    { action: { time: fault, type: "update", result: "failure" }, resource: { scope: "zones", product: "dns", type: "dns_record" } },
+    // 25 zone changes, one a minute before the fault: a live scan lists 20 of them.
+    ...Array.from({ length: 25 }, (_, index) => ({ action: { time: at(-(index + 1)), type: "update", result: "success" }, resource: { scope: "zones", product: "dns", type: "dns_record" } })),
+  ];
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
+  assert.deepEqual(fixture.audit.map(({ offsetMin }) => offsetMin), [
+    ...Array.from({ length: 6 }, () => 0),
+    ...Array.from({ length: 20 }, (_, index) => -(index + 1)),
+  ]);
+  assert.equal(fixture.audit.filter((entry) => entry.action.result === "success" && !notAChange(entry)).length, 20);
 });

@@ -12,10 +12,11 @@
 export const NOT_A_CHANGE = /\/workers\/scripts\/[^/]+(?:\/(?:content|assets-upload-session|deployments|versions(?:\/[^/]+)?|tails(?:\/[^/]+)?))?$/;
 
 /**
- * A tail session by its description, for an entry without a uri: "Start Worker Tail", or the
- * "Finished tailing logs for script <name>" update Cloudflare logs, without a uri, when one ends.
+ * A tail session by its description, for an entry without a uri: "Start Worker Tail", "Stop Worker
+ * Tail", or the "Finished tailing logs for script <name>" update Cloudflare logs, without a uri, when
+ * one ends.
  */
-export const TAIL_SESSION = /^(?:(?:start|stop|delete) worker tail|(?:started|finished) tailing logs for script [a-z0-9][a-z0-9_-]*)$/i;
+export const TAIL_SESSION = /^(?:(?:start|stop|delete) worker tail|finished tailing logs for script [a-z0-9][a-z0-9_-]*)$/i;
 
 /**
  * Account calls that change nothing (#68), though Cloudflare logs each as a create scoped
@@ -29,7 +30,8 @@ export const READ_ONLY = /\/(?:analytics_engine\/sql|workers\/observability\/(?:
  * Account writes `wrangler deploy` sends as part of a deploy, whose uri names no Worker: the
  * static-asset upload and each Workflow the Worker hosts ("Create/modify Workflow", sent on every
  * deploy). This Worker's deployment is listed from the Deployments API, and another Worker's
- * isn't this one's change. Deleting a Workflow is a change.
+ * isn't this one's change. A Workflow modified by hand, which is rare, is left out with them;
+ * deleting a Workflow is a change.
  */
 export const DEPLOY_PART = /\/(?:workers\/assets\/upload|workflows\/[^/]+)$/;
 
