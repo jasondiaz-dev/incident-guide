@@ -21,7 +21,7 @@
   // service's Worker, acme-checkout (#19, src/worker/signals/fixtures/checkout-5xx.json).
   "vars": { "DEMO_MODE": "true", "SIMULATED_CHANNELS": "slack,jira,github,cloudflare" },
 
-  // Abuse limits for the public demo, per client IP (see "Rate limits" in the README).
+  // Abuse limits for the public demo, per client IP (see "Rate limits" in docs/REFERENCE.md).
   // AI_LIMITER guards every route that spends Workers AI; OPEN_LIMITER guards opening incidents;
   // DECISION_LIMITER guards decisions every channel hears about (roles, changes worth a look).
   "ratelimits": [
