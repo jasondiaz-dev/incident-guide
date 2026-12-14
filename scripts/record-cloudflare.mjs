@@ -238,21 +238,17 @@ function scriptUri(uri, worker) {
 }
 
 /**
- * The entries nearest `fault` (ties go to the earlier one) up to the `limit`th that `counts`,
- * newest first. Entries `counts` rejects are kept on the way without using up the limit. Each time
- * is parsed once.
+ * The `limit` entries nearest `fault` that `counts`, and the `limit` nearest that don't, so
+ * neither crowds out the other (ties go to the earlier one), newest first. Each time is parsed once.
  */
 function nearestToFault(entries, fault, limit, counts = () => true) {
-  const near = entries.map((entry) => ({ entry, time: Date.parse(entry.action.time) }))
-    .sort((a, b) => Math.abs(a.time - fault) - Math.abs(b.time - fault) || a.time - b.time);
-  const picked = [];
   let counted = 0;
-  for (const item of near) {
-    if (counted === limit) break;
-    picked.push(item);
-    if (counts(item.entry)) counted++;
-  }
-  return picked.sort((a, b) => b.time - a.time).map(({ entry }) => entry);
+  let others = 0;
+  return entries.map((entry) => ({ entry, time: Date.parse(entry.action.time) }))
+    .sort((a, b) => Math.abs(a.time - fault) - Math.abs(b.time - fault) || a.time - b.time)
+    .filter(({ entry }) => (counts(entry) ? counted++ : others++) < limit)
+    .sort((a, b) => b.time - a.time)
+    .map(({ entry }) => entry);
 }
 
 /**
@@ -263,7 +259,8 @@ function nearestToFault(entries, fault, limit, counts = () => true) {
  * the replay, given no uri for them, couldn't leave out by itself), and not an entry that names no
  * Worker in a scope other than ACCOUNT_SCOPES. Entries the ranking drops itself (uploads,
  * deployments, versions, tails, failures) are recorded in shape but don't count toward the 20, so
- * they can't crowd out a change a live scan would list. `deployed` is every
+ * they can't crowd out a change a live scan would list; the 20 of them nearest the fault are kept
+ * too. `deployed` is every
  * deployment's time, recorded or not: the settings, subdomain and schedules writes of a deploy (a
  * rehearsal's, the rollback's) are left out here, by the times to the second, since the fixture
  * keeps only two deployments for the replay to judge by.

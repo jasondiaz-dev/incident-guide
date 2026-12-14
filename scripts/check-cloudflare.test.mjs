@@ -541,3 +541,18 @@ test("doesn't count entries the ranking drops itself toward the 20 it records, s
   ]);
   assert.equal(fixture.audit.filter((entry) => entry.action.result === "success" && !notAChange(entry)).length, 20);
 });
+
+test("keeps at most the 20 nearest entries the replay drops, even with few changes to list (#68)", async () => {
+  const at = (minute) => new Date(Date.parse(fault) + minute * 60_000).toISOString();
+  const live = [
+    // 30 tails, one a minute before the fault, and 2 changes further out.
+    ...Array.from({ length: 30 }, (_, index) => ({ action: { time: at(-(index + 1)), type: "create", result: "success", description: "Start Worker Tail" }, resource: {} })),
+    ...[-40, -50].map((minute) => ({ action: { time: at(minute), type: "update", result: "success" }, resource: { scope: "zones", product: "dns", type: "dns_record" } })),
+  ];
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
+  assert.deepEqual(fixture.audit.map(({ offsetMin }) => offsetMin), [
+    ...Array.from({ length: 20 }, (_, index) => -(index + 1)),
+    -40,
+    -50,
+  ]);
+});
