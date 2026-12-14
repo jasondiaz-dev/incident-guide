@@ -11,7 +11,7 @@ import type {
   VersionsResponse,
   WorkerVersion,
 } from "../signals/types";
-import { ACCOUNT_SCOPES, auditPath, deploySettings, notAChange, shortIds } from "./audit-rules.mjs";
+import { ACCOUNT_SCOPES, WORKER_NAME, auditWorker, deploySettings, notAChange, shortIds } from "./audit-rules.mjs";
 import type { ChangeCandidate, ChangeList, ChangeSource } from "./types";
 
 const WORKER_PAGE = 100;
@@ -22,10 +22,8 @@ const MAX_DETAILS = 2;
 const MAX_AUDIT_CHANGES = 20;
 const MAX_TEXT = 120;
 const SAFE_ID = /^[a-z0-9_-]+$/i;
-const WORKER_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const SHA = /(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])/i;
 const SHAS = new RegExp(SHA.source, "gi");
-const WORKER_URI = /\/workers\/(?:scripts|services)\/([^/]+)/;
 const AUDIT_ACTIONS = new Set(["create", "update", "delete"]);
 
 /** What the pure helpers need to build candidates. */
@@ -393,8 +391,7 @@ export function auditCandidates(
     const at = Date.parse(action?.time ?? "");
     if (!action || !AUDIT_ACTIONS.has(action.type) || action.result !== "success" ||
         !safeId(entry.id) || seen.has(entry.id) || !Number.isFinite(at) || notAChange(entry)) return [];
-    const uri = auditPath(entry.raw?.uri);
-    const named = auditWorker(entry, uri);
+    const named = auditWorker(entry);
     if (named && named !== worker) return [];
     const scope = cleanText(entry.resource?.scope).toLowerCase();
     if (!named && scope && !ACCOUNT_SCOPES.includes(scope)) return [];
@@ -420,25 +417,6 @@ export function auditCandidates(
       ...(simulated ? { simulated: true } : {}),
     };
   });
-}
-
-/** A Worker name comes from the script or service path, or the ID of a Worker resource. */
-function auditWorker(entry: AuditEntry, uri: string): string | undefined {
-  const fromPath = WORKER_URI.exec(uri)?.[1];
-  if (fromPath) {
-    try {
-      return decodeURIComponent(fromPath);
-    } catch {
-      return fromPath;
-    }
-  }
-  const type = cleanText(entry.resource?.type).toLowerCase();
-  const id = entry.resource?.id;
-  const product = cleanText(entry.resource?.product).toLowerCase();
-  if (id && WORKER_NAME.test(id) &&
-      (/^workers?(?:[_ -](?:script|service|settings|secrets?))?$/.test(type) ||
-        (/^workers?$/.test(product) && /^(?:script|service|settings)$/.test(type)))) return id;
-  return undefined;
 }
 
 /** A full cutover to an older version is a rollback, including from a split deployment. */

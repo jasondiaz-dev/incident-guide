@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkCloudflareAccess, cloudflareReads, parseWorkers } from "./check-cloudflare.mjs";
 import { recordFixture } from "./record-cloudflare.mjs";
-import { NOT_A_CHANGE, SCRIPT_SETTINGS, auditPath, notAChange, shortIds } from "../src/worker/changes/audit-rules.mjs";
+import { ACCOUNT_SCOPES, NOT_A_CHANGE, SCRIPT_SETTINGS, TAIL_SESSION, accountNotAChange, auditPath, auditWorker, notAChange, shortIds } from "../src/worker/changes/audit-rules.mjs";
 
 const env = {
   CLOUDFLARE_READ_TOKEN: "fake-token-for-tests-only".padEnd(40, "_"),
@@ -422,13 +422,13 @@ test("keeps the 20 audit entries nearest the fault, the earlier one on a tie, ne
 });
 
 test("keeps a tail session's description, and no other, so the replay drops it too", async () => {
-  const live = ["Start Worker Tail", "Stop Worker Tail", "Updated by owner@example.test"].map((description) => ({
+  const live = ["Start Worker Tail", "Stop Worker Tail", "Finished tailing logs for script acme-checkout", "Updated by owner@example.test"].map((description) => ({
     action: { time: fault, type: "create", result: "success", description },
     resource: {},
   }));
   const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
-  assert.deepEqual(fixture.audit.map(notAChange), [true, true, false]);
-  assert.deepEqual(fixture.audit.map(({ action }) => action.description), ["Start Worker Tail", "Stop Worker Tail", undefined]);
+  assert.deepEqual(fixture.audit.map(notAChange), [true, true, true, false]);
+  assert.deepEqual(fixture.audit.map(({ action }) => action.description), ["Start Worker Tail", "Stop Worker Tail", "Finished tailing logs for script acme-checkout", undefined]);
   assert.ok(!JSON.stringify(fixture.audit).includes("owner@example.test"));
 });
 
@@ -444,4 +444,54 @@ test("gives each recorded audit entry an id with its own ending, so each gets it
   assert.equal(new Set(refs).size, 12);
   // The ranking names an audit entry by the end of its id; lengthening is only for collisions.
   assert.ok(refs.every((ref) => ref.length === 7), refs.join(", "));
+});
+
+test("names a Worker the same way for the ranking and the recorder, and knows account calls that change nothing (#68)", () => {
+  assert.equal(auditWorker({ raw: { uri: "/accounts/a/workers/scripts/acme-checkout/settings?x=1" } }), "acme-checkout");
+  assert.equal(auditWorker({ raw: { uri: "/accounts/a/workers/services/acme-checkout/environments/production" } }), "acme-checkout");
+  assert.equal(auditWorker({ resource: { product: "workers", type: "script", id: "acme-checkout" } }), "acme-checkout");
+  assert.equal(auditWorker({ resource: { type: "worker_script", id: "acme-checkout" } }), "acme-checkout");
+  assert.equal(auditWorker({ resource: { product: "dns", type: "record", id: "acme-checkout" } }), undefined);
+  assert.equal(auditWorker({ resource: { product: "workflows", id: "incident-guide-open" }, raw: { uri: "/accounts/a/workflows/incident-guide-open" } }), undefined);
+
+  assert.ok(accountNotAChange({ action: { type: "create" }, raw: { uri: "/accounts/a/analytics_engine/sql" } }));
+  assert.ok(accountNotAChange({ action: { type: "create" }, raw: { uri: "/accounts/a/workers/observability/telemetry/query" } }));
+  assert.ok(accountNotAChange({ action: { type: "create" }, raw: { uri: "/accounts/a/workers/observability/telemetry/keys" } }));
+  assert.ok(accountNotAChange({ action: { type: "create" }, raw: { uri: "/accounts/a/workers/observability/telemetry/values" } }));
+  assert.ok(accountNotAChange({ action: { type: "create" }, raw: { uri: "/accounts/a/workers/observability/queries" } }));
+  assert.ok(accountNotAChange({ action: { type: "create" }, raw: { uri: "/accounts/a/workers/observability/queries/abc123" } }));
+  assert.ok(accountNotAChange({ action: { type: "create" }, raw: { uri: "/accounts/a/workers/assets/upload" } }));
+  assert.ok(accountNotAChange({ action: { type: "update" }, raw: { uri: "/accounts/a/workflows/incident-guide-open" } }));
+
+  assert.ok(!accountNotAChange({ action: { type: "delete" }, raw: { uri: "/accounts/a/workflows/incident-guide-open" } }));
+  assert.ok(!accountNotAChange({ action: { type: "create" }, raw: { uri: "/accounts/a/gateway/rules" } }));
+  assert.ok(!accountNotAChange({ action: { type: "create" }, raw: { uri: "/accounts/a/workers/observability/destinations" } }));
+
+  assert.ok(ACCOUNT_SCOPES.includes("accounts"));
+  assert.ok(ACCOUNT_SCOPES.includes("zones"));
+  assert.ok(!ACCOUNT_SCOPES.includes("user"));
+
+  assert.ok(TAIL_SESSION.test("Finished tailing logs for script acme-checkout"));
+  assert.ok(!TAIL_SESSION.test("Finished tailing logs for script"));
+
+  assert.ok(NOT_A_CHANGE.test("/workers/scripts/acme-checkout/assets-upload-session"));
+});
+
+test("records an account change scoped \"accounts\", not the reads, asset uploads or Workflow registrations next to it, and names a Worker by its resource (#68)", async () => {
+  const account = `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}`;
+  const at = (minute) => new Date(Date.parse(fault) + minute * 60_000).toISOString();
+  const live = [
+    { action: { time: at(-1), type: "create", result: "success", description: "Create a Zero Trust Gateway rule" }, resource: { scope: "accounts", product: "gateway", type: "rules" }, raw: { uri: `${account}/gateway/rules` } },
+    { action: { time: at(-2), type: "create", result: "success", description: "Run a query" }, resource: { scope: "accounts" }, raw: { uri: `${account}/workers/observability/telemetry/query` } },
+    { action: { time: at(-3), type: "create", result: "success", description: "Execute an Analytics Engine SQL query via request body" }, resource: { scope: "accounts" }, raw: { uri: `${account}/analytics_engine/sql` } },
+    { action: { time: at(-4), type: "create", result: "success", description: "List values" }, resource: { scope: "accounts" }, raw: { uri: `${account}/workers/observability/telemetry/values` } },
+    { action: { time: at(-5), type: "create", result: "success", description: "Upload Worker Assets" }, resource: { scope: "accounts" }, raw: { uri: `${account}/workers/assets/upload` } },
+    { action: { time: at(-6), type: "update", result: "success", description: "Create/modify Workflow" }, resource: { scope: "accounts", product: "workflows", id: "incident-guide-open" }, raw: { uri: `${account}/workflows/incident-guide-open` } },
+    { action: { time: at(-7), type: "delete", result: "success", description: "Delete Workflow" }, resource: { scope: "accounts", product: "workflows", id: "incident-guide-open" }, raw: { uri: `${account}/workflows/incident-guide-open` } },
+    { action: { time: at(-8), type: "create", result: "success", description: "Create Token" }, resource: { scope: "user", type: "tokens" }, raw: { uri: "/user/tokens" } },
+    { action: { time: at(-9), type: "update", result: "success" }, resource: { scope: "accounts", product: "workers", type: "worker_script", id: "acme-checkout" }, raw: { uri: `${account}/workers/services/acme-checkout/environments/production` } },
+    { action: { time: at(-10), type: "update", result: "success" }, resource: { product: "workers", type: "script", id: "acme-cart" } },
+  ];
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
+  assert.deepEqual(fixture.audit.map(({ offsetMin, action, resource, raw }) => [offsetMin, action.type, resource, raw?.uri]), [[-1, "create", {}, undefined], [-7, "delete", {}, undefined], [-9, "update", { product: "workers", type: "script", id: "acme-checkout" }, undefined]]);
 });

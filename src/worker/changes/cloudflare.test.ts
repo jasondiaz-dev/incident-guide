@@ -521,6 +521,62 @@ describe("Cloudflare audit candidates", () => {
     expect(requests.filter(({ path }) => path === "/logs/audit")).toHaveLength(2);
     expect(result.partial).toBe(false);
   });
+
+  const account = `/accounts/${"0".repeat(32)}`;
+  const real = (id: string, type: string, description: string, uri: string, resource: AuditEntry["resource"]) => audit(id, {
+    action: { type, result: "success", time: iso(5), description },
+    resource,
+    raw: { method: type === "delete" ? "DELETE" : "POST", uri },
+  });
+
+  it("keeps an account or zone change scoped the way Cloudflare scopes it, \"accounts\" or \"zones\", and not a user's (#68)", () => {
+    const entries = [
+      real("zone-ruleset", "update", "Update a zone entry point ruleset", `/zones/${"1".repeat(32)}/rulesets/phases/http_ratelimit/entrypoint`, { product: "rulesets", type: "phases.entrypoint", id: "http_ratelimit", scope: "zones" }),
+      real("gateway-rule", "create", "Create a Zero Trust Gateway rule", `${account}/gateway/rules`, { product: "gateway", type: "rules", scope: "accounts" }),
+      real("user-token", "create", "Create Token", "/user/tokens", { type: "tokens", scope: "user" }),
+    ];
+    const candidates = auditCandidates(entries, context);
+    expect(candidates).toHaveLength(2);
+    expect(candidates[0]).toMatchObject({
+      repo: "Cloudflare account",
+      kind: "config",
+      title: "Update a zone entry point ruleset",
+      url: `${links.auditLog}#zone-ruleset`,
+    });
+    expect(candidates[1]).toMatchObject({
+      repo: "Cloudflare account",
+      kind: "config",
+      title: "Create a Zero Trust Gateway rule",
+      url: `${links.auditLog}#gateway-rule`,
+    });
+  });
+
+  it("leaves out the reads Cloudflare logs as creates, a deploy's asset uploads and Workflows, and keeps a Workflow's delete (#68)", () => {
+    const entries = [
+      real("ae-sql", "create", "Execute an Analytics Engine SQL query via request body", `${account}/analytics_engine/sql`, { product: "analytics_engine", type: "sql", scope: "accounts" }),
+      real("logs-query", "create", "Run a query", `${account}/workers/observability/telemetry/query`, { product: "workers", type: "observability.telemetry.query", scope: "accounts" }),
+      real("logs-keys", "create", "List keys", `${account}/workers/observability/telemetry/keys`, { product: "workers", type: "observability.telemetry.keys", scope: "accounts" }),
+      real("logs-values", "create", "List values", `${account}/workers/observability/telemetry/values`, { product: "workers", type: "observability.telemetry.values", scope: "accounts" }),
+      real("saved-query", "create", "Save query", `${account}/workers/observability/queries`, { product: "workers", type: "observability.queries", scope: "accounts" }),
+      real("assets", "create", "Upload Worker Assets", `${account}/workers/assets/upload?base64=true`, { product: "workers", type: "assets.upload", scope: "accounts" }),
+      real("assets-session", "create", "Create Worker Assets Upload Session", `${account}${script}/assets-upload-session`, { product: "workers", type: "scripts.assets-upload-session", scope: "accounts" }),
+      real("workflow-put", "update", "Create/modify Workflow", `${account}/workflows/incident-guide-open`, { product: "workflows", id: "incident-guide-open", scope: "accounts" }),
+      real("workflow-delete", "delete", "Delete Workflow", `${account}/workflows/incident-guide-open`, { product: "workflows", id: "incident-guide-open", scope: "accounts" }),
+    ];
+    const candidates = auditCandidates(entries, context);
+    const urls = candidates.map(c => c.url);
+    expect(urls.map(url => url.slice(url.indexOf("#") + 1))).toEqual(["workflow-delete"]);
+  });
+
+  it("drops the \"Finished tailing logs\" update Cloudflare logs without a uri when a tail ends (#68)", () => {
+    const entries = [
+      audit("tail-finished", { action: { type: "update", result: "success", time: iso(5), description: `Finished tailing logs for script ${worker}` }, resource: { product: "workers", type: "script", id: worker } }),
+      audit("secret", { action: { type: "update", result: "success", time: iso(4), description: "Put Worker Secret" }, resource: {}, raw: { uri: `${account}${script}/secrets/KEY` } }),
+    ];
+    const candidates = auditCandidates(entries, context);
+    const urls = candidates.map(c => c.url);
+    expect(urls.map(url => url.slice(url.indexOf("#") + 1))).toEqual(["secret"]);
+  });
 });
 
 describe("Cloudflare rollbacks at the window's edge", () => {

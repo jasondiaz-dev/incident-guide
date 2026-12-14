@@ -8,7 +8,7 @@ import {
   MINUTE, WORKER_NAME, FULL_FEATURES, REDUCED_FEATURES, TELEMETRY_KEYS,
   cloudflareReads, credentialProblem, exceptionsBody, requestPath, seriesBody, seriesQuery, unknownFields,
 } from "./check-cloudflare.mjs";
-import { ACCOUNT_SCOPES, NOT_A_CHANGE, TAIL_SESSION, auditPath, deploySettings } from "../src/worker/changes/audit-rules.mjs";
+import { ACCOUNT_SCOPES, NOT_A_CHANGE, TAIL_SESSION, accountNotAChange, auditPath, auditWorker, deploySettings } from "../src/worker/changes/audit-rules.mjs";
 import { logTime } from "../src/worker/signals/log-time.mjs";
 
 const FIXTURE = new URL("../src/worker/signals/fixtures/checkout-5xx-recorded.json", import.meta.url);
@@ -248,8 +248,11 @@ function nearestToFault(entries, fault, limit) {
 
 /**
  * The audit log from 6 hours before the fault: the 20 entries nearest the fault that the ranking
- * can consider (newest first), so not views, and not an unnamed entry whose scope isn't one of
- * ACCOUNT_SCOPES (Cloudflare logs its read-only API calls as such creates). `deployed` is every
+ * can consider (newest first), so not views or another Worker's entries, named as the ranking names
+ * them (auditWorker). An entry that names no Worker is kept when its scope is one of ACCOUNT_SCOPES
+ * (or it has none) and it isn't an account call that changes nothing (accountNotAChange: reads
+ * Cloudflare logs as creates, a deploy's asset upload or Workflows), which the replay, given no uri
+ * for such an entry, couldn't leave out by itself. `deployed` is every
  * deployment's time, recorded or not: the settings, subdomain and schedules writes of a deploy (a
  * rehearsal's, the rollback's) are left out here, by the times to the second, since the fixture
  * keeps only two deployments for the replay to judge by.
@@ -262,15 +265,18 @@ async function recordAudit(reads, worker, fault, end, deployed) {
   const kept = list(audit).filter((entry) => {
     const time = Date.parse(entry?.action?.time);
     if (!Number.isFinite(time) || !["create", "update", "delete"].includes(entry.action.type)) return false;
-    const script = typeof entry.raw?.uri === "string" && entry.raw.uri.match(/\/workers\/scripts\/([^/?]+)/)?.[1];
+    const named = auditWorker(entry);
+    if (named && named !== worker) return false;
     const scope = typeof entry.resource?.scope === "string" ? entry.resource.scope.trim().toLowerCase() : "";
-    if (!script && scope && !ACCOUNT_SCOPES.includes(scope)) return false;
-    return (!script || script === worker) && !deploySettings(entry, deployed);
+    if (!named && ((scope && !ACCOUNT_SCOPES.includes(scope)) || accountNotAChange(entry))) return false;
+    return !deploySettings(entry, deployed);
   });
   return nearestToFault(kept, fault, 20).map((entry, index) => {
     const type = entry.resource?.type;
     const product = entry.resource?.product;
     const uri = scriptUri(entry.raw?.uri, worker);
+    // An entry named by its resource, or by a services path, gets a resource the replay names it by.
+    const byResource = !uri && auditWorker(entry) === worker;
     // A description is account text and is left out, except a tail session's fixed one, which
     // the ranking drops an entry without a uri by.
     const description = typeof entry.action.description === "string" ? entry.action.description.replace(/\s+/g, " ").trim() : "";
@@ -283,7 +289,7 @@ async function recordAudit(reads, worker, fault, end, deployed) {
         result: entry.action.result === "success" ? "success" : "failure",
         ...(TAIL_SESSION.test(description) ? { description } : {}),
       },
-      resource: {
+      resource: byResource ? { product: "workers", type: "script", id: worker } : {
         ...(["workers", "dns", "waf", "rulesets"].includes(product) ? { product } : {}),
         ...(["secret", "script", "worker", "route", "dns_record", "ruleset", "settings"].includes(type) ? { type } : {}),
         ...(entry.resource?.id === worker ? { id: worker } : {}),
