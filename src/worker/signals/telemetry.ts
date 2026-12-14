@@ -1,4 +1,5 @@
 import { redactLogText } from "./findings";
+import { logTime } from "./log-time.mjs";
 import { requestPath } from "./paths";
 import {
   TELEMETRY_KEYS,
@@ -177,8 +178,7 @@ export async function readLogSeries(client: CloudflareClient, window: ReadWindow
   const minutes = new Map<number, MinuteBucket>();
   let sampled = false;
   for (const slice of Array.isArray(series) ? series : []) {
-    const time = slice?.time;
-    const at = typeof time === "number" ? time : typeof time === "string" ? Date.parse(time) : Number.NaN;
+    const at = logTime(slice?.time);
     if (!(at >= from && at < to) || !Array.isArray(slice?.data)) continue;
     const start = Math.floor(at / MINUTE_MS) * MINUTE_MS;
     const bucket = minutes.get(start) ?? { minute: new Date(start).toISOString(), requests: 0, failed: 0 };

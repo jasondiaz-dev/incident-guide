@@ -11,7 +11,7 @@ import type {
   VersionsResponse,
   WorkerVersion,
 } from "../signals/types";
-import { auditPath, deploySettings, notAChange, shortIds } from "./audit-rules.mjs";
+import { ACCOUNT_SCOPES, auditPath, deploySettings, notAChange, shortIds } from "./audit-rules.mjs";
 import type { ChangeCandidate, ChangeList, ChangeSource } from "./types";
 
 const WORKER_PAGE = 100;
@@ -378,7 +378,7 @@ function messageSha(message: string): string | undefined {
 
 /**
  * Audit entries as config candidates, newest first, with at most 20 kept. `deployments` are this
- * Worker's: the script-settings patch `wrangler deploy` sends right after one is part of it.
+ * Worker's: the settings, subdomain and schedules writes `wrangler deploy` sends right after one are part of it.
  */
 export function auditCandidates(
   entries: readonly AuditEntry[],
@@ -397,7 +397,7 @@ export function auditCandidates(
     const named = auditWorker(entry, uri);
     if (named && named !== worker) return [];
     const scope = cleanText(entry.resource?.scope).toLowerCase();
-    if (!named && scope && scope !== "account" && scope !== "zone") return [];
+    if (!named && scope && !ACCOUNT_SCOPES.includes(scope)) return [];
     if (deploySettings(entry, deployed)) return [];
     seen.add(entry.id);
     return [{ entry, named, at }];

@@ -15,15 +15,22 @@ export const NOT_A_CHANGE = /\/workers\/scripts\/[^/]+(?:\/(?:content|deployment
 export const TAIL_SESSION = /^(?:start|stop|delete) worker tail$/i;
 
 /**
- * The settings outside a version (tail consumers, Logpush, observability, tags), which
- * `wrangler deploy` patches right after every deployment. Within DEPLOY_SETTINGS_MS after a
- * deployment of the same Worker the patch is part of that deploy; on its own it is a change.
+ * The settings (tail consumers, Logpush, observability, tags), subdomain and cron schedules that
+ * `wrangler deploy` writes right after every deployment. Within DEPLOY_SETTINGS_MS after a
+ * deployment of the same Worker the write is part of that deploy; on its own it is a change.
  */
-export const SCRIPT_SETTINGS = /\/workers\/scripts\/[^/]+\/script-settings$/;
+export const SCRIPT_SETTINGS = /\/workers\/scripts\/[^/]+\/(?:script-settings|subdomain|schedules)$/;
 export const DEPLOY_SETTINGS_MS = 2 * 60_000;
 
-/** A script-settings patch by its description, for an entry without a uri (like TAIL_SESSION). */
-export const SETTINGS_PATCH = /^patch worker script settings$/i;
+/** A deploy's settings, subdomain or schedules write by its description, for an entry without a uri (like TAIL_SESSION). */
+export const SETTINGS_PATCH = /^(?:patch worker script settings|update worker script (?:subdomain|schedules)(?: \(cron triggers\))?)$/i;
+
+/**
+ * The scopes the ranking keeps an unnamed entry for. Cloudflare's own value is plural
+ * ("accounts"), so today no unnamed entry is kept; that also keeps out the read-only API calls
+ * Cloudflare logs as creates. (Accepting the plural is a follow-up, not part of #19.)
+ */
+export const ACCOUNT_SCOPES = ["account", "zone"];
 
 /** An entry's uri without its query, fragment or trailing slash. */
 export function auditPath(uri) {
@@ -42,7 +49,7 @@ export function notAChange(entry) {
 }
 
 /**
- * Whether an audit entry is the script-settings patch of a deploy: SCRIPT_SETTINGS by its uri (or
+ * Whether an audit entry is the settings, subdomain or schedules write of a deploy: SCRIPT_SETTINGS by its uri (or
  * SETTINGS_PATCH by its description when it has none), within DEPLOY_SETTINGS_MS after one of
  * `deployed`, the Worker's deployment times in milliseconds.
  */

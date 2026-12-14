@@ -148,6 +148,11 @@ describe("Workers Logs response parsing", () => {
     expect((await readLogSeries(client, window)).buckets).toEqual([{ minute: window.from, requests: 12, failed: 5 }]);
   });
 
+  it("reads a zoneless series time as UTC, so the slice lands in its minute", async () => {
+    const client = clientFor(calculation({ series: [{ time: "2026-12-06 14:01:25", data: [aggregate(4, { [keys.outcome]: "ok", [keys.status]: 200 })] }] }));
+    expect((await readLogSeries(client, window)).buckets).toEqual([{ minute: "2026-12-06T14:01:00.000Z", requests: 4, failed: 0 }]);
+  });
+
   it("counts invocation logs only, so console.log lines add no requests to the series or a path", async () => {
     // A stand-in that applies the type filter the way Workers Logs does: a log line carries the
     // URL and the outcome but no response status.

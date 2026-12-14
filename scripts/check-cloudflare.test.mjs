@@ -236,7 +236,7 @@ const recordAt = Date.parse(rollback) + 20 * 60_000;
 // A Cloudflare account during a recorded #20 run, with these audit entries (and these deployments
 // before the good one at 09:00, such as a rehearsal earlier that day). logs: false returns no
 // Workers Logs rows.
-function recordingFetcher(audit, { earlier = [], logs = true } = {}) {
+function recordingFetcher(audit, { earlier = [], logs = true, zoneless = false } = {}) {
   const deploy = (version_id, created_on) => ({ created_on, versions: [{ version_id, percentage: 100 }] });
   return async (url, { body }) => {
     if (url.pathname.endsWith("/deployments")) return v4({ deployments: [
@@ -268,7 +268,9 @@ function recordingFetcher(audit, { earlier = [], logs = true } = {}) {
     // As Workers Logs do, an event without a group-by key is left out.
     const asked = query.parameters.groupBys.map(({ value }) => value);
     const data = logs && asked.every((key) => key in values) ? [{ value: 7, groups: asked.map((key) => ({ key, value: values[key] })) }] : [];
-    return v4({ calculations: [{ series: [{ time: query.timeframe.from, data }] }] });
+    // Workers Logs give the time without a zone (UTC), as the zoneless option mimics.
+    const time = zoneless ? new Date(query.timeframe.from).toISOString().slice(0, 19).replace("T", " ") : query.timeframe.from;
+    return v4({ calculations: [{ series: [{ time, data }] }] });
   };
 }
 
@@ -291,6 +293,12 @@ test("records minute segments with scrubbed exception and audit metadata", async
     "owner@example.test", "198.51.100.1", "private-name", "private-ray", "secret=1", "cart=1", "acme-checkout.internal"]) {
     assert.ok(!json.includes(value), value);
   }
+});
+
+test("reads zoneless Workers Logs times as UTC, so each segment keeps its logs", async () => {
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher([], { zoneless: true }) });
+  assert.deepEqual(Object.values(fixture.segments).map((segment) => segment.length), [30, 3, 10]);
+  for (const segment of Object.values(fixture.segments)) assert.equal(segment[0].logs.length, 1);
 });
 
 test("refuses to record when Workers Logs return no request groups while Analytics count requests", async () => {
@@ -368,6 +376,49 @@ test("leaves out the script-settings patch of any deploy, recorded or not, and k
   // A patch kept is an ordinary settings change, which the replay can't fold into a deployment its
   // whole-minute times put within 2 minutes before it.
   assert.ok(fixture.audit.every(({ action, raw }) => !action.description && !SCRIPT_SETTINGS.test(auditPath(raw?.uri))));
+});
+
+test("records the audit entries nearest the fault that the ranking can read, not views or unnamed reads", async () => {
+  const account = `/accounts/${env.CLOUDFLARE_READ_ACCOUNT_ID}`;
+  const end = "2026-01-05T10:20:00.000Z";
+  const read = (index) => ({
+    action: { time: new Date(Date.parse(end) - index * 1000).toISOString(), type: "create", result: "success", description: "Run a query" },
+    resource: { scope: "accounts" },
+    raw: { uri: `${account}/workers/observability/telemetry/query` },
+  });
+  const live = [
+    ...Array.from({ length: 25 }, (_, index) => read(index)),
+    ...Array.from({ length: 5 }, (_, index) => ({ ...read(30 + index), action: { ...read(30 + index).action, type: "view" }, resource: { scope: "account" } })),
+    { // the deploy's subdomain entry
+      action: { time: "2026-01-05T10:00:01.000Z", type: "create", result: "success", description: "Update Worker Script Subdomain" },
+      resource: { scope: "accounts", product: "workers", type: "script", id: "acme-checkout" },
+      raw: { uri: `${account}/workers/scripts/acme-checkout/subdomain` },
+    },
+    { // a settings change 5 minutes before the fault
+      action: { time: "2026-01-05T09:55:00.000Z", type: "update", result: "success" },
+      resource: { scope: "accounts", product: "workers", type: "script", id: "acme-checkout" },
+      raw: { uri: `${account}/workers/scripts/acme-checkout/settings` },
+    },
+  ];
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
+  assert.deepEqual(fixture.audit.map(({ offsetMin, raw }) => [offsetMin, raw?.uri]), [[-5, "/workers/scripts/acme-checkout/settings"]]);
+});
+
+test("keeps the 20 audit entries nearest the fault, the earlier one on a tie, newest first", async () => {
+  // Unnamed entries in an account scope survive every filter but the 20-entry cut. One per minute
+  // either side of the fault, except +10: the nearest 20 end on the tie at 11 minutes.
+  const minutes = [
+    ...Array.from({ length: 13 }, (_, index) => -(index + 1)),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12],
+  ];
+  const live = minutes.map((minute) => ({
+    action: { time: new Date(Date.parse(fault) + minute * 60_000).toISOString(), type: "update", result: "success" },
+    resource: { scope: "account", product: "dns", type: "dns_record" },
+  }));
+  assert.ok(live.length > 20);
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
+  assert.deepEqual(fixture.audit.map(({ offsetMin }) => offsetMin),
+    [9, 8, 7, 6, 5, 4, 3, 2, 1, -1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11]);
 });
 
 test("keeps a tail session's description, and no other, so the replay drops it too", async () => {

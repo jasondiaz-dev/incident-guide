@@ -8,9 +8,10 @@ import {
   MINUTE, WORKER_NAME, FULL_FEATURES, REDUCED_FEATURES, TELEMETRY_KEYS,
   cloudflareReads, credentialProblem, exceptionsBody, requestPath, seriesBody, seriesQuery, unknownFields,
 } from "./check-cloudflare.mjs";
-import { NOT_A_CHANGE, TAIL_SESSION, auditPath, deploySettings } from "../src/worker/changes/audit-rules.mjs";
+import { ACCOUNT_SCOPES, NOT_A_CHANGE, TAIL_SESSION, auditPath, deploySettings } from "../src/worker/changes/audit-rules.mjs";
+import { logTime } from "../src/worker/signals/log-time.mjs";
 
-const FIXTURE = new URL("../src/worker/signals/fixtures/checkout-5xx.json", import.meta.url);
+const FIXTURE = new URL("../src/worker/signals/fixtures/checkout-5xx-recorded.json", import.meta.url);
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const SOURCES = ["unknown", "api", "wrangler", "terraform", "dash", "cf_cli", "dash_template",
@@ -105,7 +106,7 @@ async function recordMinutes(reads, worker, from, to, versionKey) {
   if (list(telemetry.aggregates).length >= body.limit || list(telemetry.series).some((row) => list(row?.data).length >= body.limit)) {
     throw new Error("Workers Logs hit the 2,000-group limit. Record a shorter run.");
   }
-  const logs = bucketRows(list(telemetry.series), (row) => row?.time);
+  const logs = bucketRows(list(telemetry.series), (row) => logTime(row?.time));
 
   const minutes = [];
   for (let at = from; at < to; at += MINUTE) {
@@ -236,22 +237,37 @@ function scriptUri(uri, worker) {
   return script + rest.replace(/^\/(versions|tails)\/[^/]+$/, "/$1");
 }
 
+/** The `limit` entries nearest `fault` (ties go to the earlier one), newest first. Each time is parsed once. */
+function nearestToFault(entries, fault, limit) {
+  return entries.map((entry) => ({ entry, time: Date.parse(entry.action.time) }))
+    .sort((a, b) => Math.abs(a.time - fault) - Math.abs(b.time - fault) || a.time - b.time)
+    .slice(0, limit)
+    .sort((a, b) => b.time - a.time)
+    .map(({ entry }) => entry);
+}
+
 /**
- * The audit log from 6 hours before the fault. `deployed` is every deployment's time, recorded or
- * not: the script-settings patch of a deploy (a rehearsal's, the rollback's) is left out here, by
- * the times to the second, since the fixture keeps only two deployments for the replay to judge by.
+ * The audit log from 6 hours before the fault: the 20 entries nearest the fault that the ranking
+ * can consider (newest first), so not views, and not an unnamed entry whose scope isn't one of
+ * ACCOUNT_SCOPES (Cloudflare logs its read-only API calls as such creates). `deployed` is every
+ * deployment's time, recorded or not: the settings, subdomain and schedules writes of a deploy (a
+ * rehearsal's, the rollback's) are left out here, by the times to the second, since the fixture
+ * keeps only two deployments for the replay to judge by.
  */
 async function recordAudit(reads, worker, fault, end, deployed) {
   const since = iso(fault - 6 * 60 * MINUTE);
   const before = iso(end);
   const reply = await reads.audit({ since, before, limit: 500, direction: "desc" });
   const audit = requireResult(reply, "Audit log", (data) => data?.result);
-  return list(audit).filter((entry) => {
+  const kept = list(audit).filter((entry) => {
     const time = Date.parse(entry?.action?.time);
-    if (!Number.isFinite(time) || !["create", "update", "delete", "view"].includes(entry.action.type)) return false;
+    if (!Number.isFinite(time) || !["create", "update", "delete"].includes(entry.action.type)) return false;
     const script = typeof entry.raw?.uri === "string" && entry.raw.uri.match(/\/workers\/scripts\/([^/?]+)/)?.[1];
+    const scope = typeof entry.resource?.scope === "string" ? entry.resource.scope.trim().toLowerCase() : "";
+    if (!script && scope && !ACCOUNT_SCOPES.includes(scope)) return false;
     return (!script || script === worker) && !deploySettings(entry, deployed);
-  }).slice(0, 20).map((entry, index) => {
+  });
+  return nearestToFault(kept, fault, 20).map((entry, index) => {
     const type = entry.resource?.type;
     const product = entry.resource?.product;
     const uri = scriptUri(entry.raw?.uri, worker);
@@ -360,14 +376,14 @@ async function main() {
     const fixture = await recordFixture(env, { worker: arg("--worker"), fault: arg("--fault"), rollback: arg("--rollback") });
     const directory = new URL(".", FIXTURE);
     await mkdir(directory, { recursive: true });
-    const temporary = new URL(`checkout-5xx.${randomUUID()}.tmp`, directory);
+    const temporary = new URL(`checkout-5xx-recorded.${randomUUID()}.tmp`, directory);
     try {
       await writeFile(temporary, JSON.stringify(fixture, null, 2) + "\n", { flag: "wx" });
       await rename(temporary, FIXTURE);
     } finally {
       await rm(temporary, { force: true });
     }
-    console.log("Wrote src/worker/signals/fixtures/checkout-5xx.json.");
+    console.log("Wrote src/worker/signals/fixtures/checkout-5xx-recorded.json.");
   } catch (error) {
     // The recorder's own errors contain only labels. System errors can include paths.
     console.error(`FIX  ${error instanceof Error && !error.code ? error.message : "Could not write the Cloudflare fixture."}`);

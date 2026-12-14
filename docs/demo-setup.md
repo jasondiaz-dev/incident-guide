@@ -178,7 +178,7 @@ The Guide reads Worker request and error counts, Workers Logs, deployments and a
    npm run record:cloudflare -- --worker acme-checkout --fault <ISO> --rollback <ISO>
    ```
 
-   Recording uses Workers Logs along with analytics and change history. The script writes the scrubbed fixture to `src/worker/signals/fixtures/checkout-5xx.json`. Review the fixture before committing it.
+   Recording uses Workers Logs along with analytics and change history. The script writes the scrubbed fixture to `src/worker/signals/fixtures/checkout-5xx-recorded.json` (a real run from 2026-12-13 is saved there and replayed by a test); the demo replay stays on the hand-made `checkout-5xx.json`. Review a new recording before committing it.
 
 ## 10. The demo service (#20)
 

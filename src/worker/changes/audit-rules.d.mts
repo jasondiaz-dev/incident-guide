@@ -9,6 +9,7 @@ export const TAIL_SESSION: RegExp;
 export const SCRIPT_SETTINGS: RegExp;
 export const DEPLOY_SETTINGS_MS: number;
 export const SETTINGS_PATCH: RegExp;
+export const ACCOUNT_SCOPES: readonly string[];
 
 export function auditPath(uri: unknown): string;
 export function notAChange(entry: AuditFields): boolean;
