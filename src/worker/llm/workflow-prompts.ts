@@ -84,22 +84,34 @@ const HEADING = /^#{1,6}\s/;
 export function withoutActionItemTalk(markdown: string): string {
   const lines: string[] = [];
   let heading = -1;
+  // Only a section this emptied reads "Not recorded.": one the model left empty, or a heading
+  // followed straight by a subheading, stays as written.
+  let dropped = false;
+  let inDroppedItem = false;
   const endSection = () => {
     const rest = lines.slice(heading + 1);
-    if (heading >= 0 && rest.every((line) => !line.trim())) {
+    if (heading >= 0 && dropped && rest.every((line) => !line.trim())) {
       // Blank lines around the section's text stay around "Not recorded.".
       lines.splice(heading + 1, rest.length, ...(rest.length > 0 ? ["", "Not recorded.", ""] : ["Not recorded."]));
     }
+    dropped = false;
   };
   for (const line of markdown.split("\n")) {
+    // An indented line after a dropped list item is the rest of that item.
+    if (inDroppedItem && /^\s+\S/.test(line) && !LIST_ITEM.test(line)) continue;
+    inDroppedItem = false;
     if (HEADING.test(line)) {
       endSection();
       heading = lines.length;
       lines.push(line);
     } else if (!FOLLOW_UP_TALK.test(line)) {
       lines.push(line);
-    } else if (!LIST_ITEM.test(line)) {
+    } else if (LIST_ITEM.test(line)) {
+      dropped = true;
+      inDroppedItem = true;
+    } else {
       const kept = line.split(/(?<=[.!?])\s+/).filter((sentence) => !FOLLOW_UP_TALK.test(sentence));
+      dropped = true;
       if (kept.length > 0) lines.push(kept.join(" "));
     }
   }
