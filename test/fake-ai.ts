@@ -16,6 +16,7 @@ import { CHAT_MODEL } from "../src/worker/llm/model";
 export type ChatRequest = {
   messages: { role: string; content?: unknown; tool_calls?: unknown }[];
   tools?: { type: string; function: { name: string } }[];
+  tool_choice?: unknown;
   stream?: boolean;
 };
 
@@ -79,7 +80,9 @@ export const WORKFLOW_REPLIES = {
 /**
  * Replaces Workers AI until vi.restoreAllMocks(). Chat turns take their replies from `turns` in
  * order, one per model step (a tool call and the reply after it are two steps), and an Error
- * there fails that call; once they run out, the model says "Noted.". The Workflows' prompts (title, analysis, action items) and
+ * there fails that call; once they run out, the model says "Noted.". On a step that can't make
+ * calls (no tools, or tool_choice "none") a turn's calls come back written out as text, as Workers
+ * AI returns them. The Workflows' prompts (title, analysis, action items) and
  * the reasons for recent changes get `workflow`'s answers, or an error where one is an Error;
  * they never use up the chat turns. Embeddings are word-count vectors, so texts that share words
  * come out similar. The judge (#57) answers with `judge`, by default "says nothing" (the Guide asks);
@@ -123,7 +126,7 @@ export function fakeWorkersAI(
     chats.push(request);
     const next = queue.shift() ?? { text: "Noted." };
     if (next instanceof Error) throw next;
-    return Response.json(completion(next));
+    return Response.json(completion(callsAllowed(request) ? next : writtenOut(next)));
   });
   return {
     run,
@@ -148,6 +151,20 @@ function userPrompt(request: ChatRequest): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) return content.map((part: { text?: string }) => part.text ?? "").join("");
   return "";
+}
+
+/** Whether Workers AI would return the model's calls as calls: it offers tools and doesn't forbid them. */
+function callsAllowed(request: ChatRequest): boolean {
+  return (request.tools ?? []).length > 0 && request.tool_choice !== "none";
+}
+
+/**
+ * A step's calls as Llama 3.3 writes them in its reply (#75). With no tools, or tool_choice "none",
+ * Workers AI returns no tool calls, so a call the model makes anyway comes back as text.
+ */
+function writtenOut(reply: ModelReply): ModelReply {
+  if (!reply.calls?.length) return reply;
+  return { text: reply.calls.map((call) => JSON.stringify({ name: call.name, parameters: call.args })).join("; ") };
 }
 
 let callCount = 0;

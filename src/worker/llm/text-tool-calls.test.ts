@@ -3,11 +3,20 @@ import { convertArrayToReadableStream, convertReadableStreamToArray, MockLanguag
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { chatMiddleware } from "./model";
-import { readTextToolCall, recoverTextToolCalls, TEXT_CALL_FALLBACK, type StreamPart } from "./text-tool-calls";
+import { callKey } from "./repeated-calls";
+import {
+  readTextToolCall,
+  recoverTextToolCalls,
+  REPEATED_CALL_REPLY,
+  TEXT_CALL_FALLBACK,
+  type RecoveryOptions,
+  type StreamPart,
+} from "./text-tool-calls";
 
 const TOOLS = ["assign_role", "set_severity"];
 const ASSIGN = '{"name": "assign_role", "parameters": {"role": "commander", "person": "Priya"}}';
 const ASSIGN_INPUT = JSON.stringify({ role: "commander", person: "Priya" });
+const READ = '{"name": "query_metrics", "parameters": {}}';
 
 const usage = {
   inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
@@ -30,11 +39,12 @@ function textStep(chunks: string[]): StreamPart[] {
   ];
 }
 
-async function recover(parts: StreamPart[], toolsAllowed = true): Promise<StreamPart[]> {
+async function recover(parts: StreamPart[], toolsAllowed = true, more: Partial<RecoveryOptions> = {}): Promise<StreamPart[]> {
   const stream = recoverTextToolCalls(convertArrayToReadableStream(parts), {
     toolNames: TOOLS,
     toolsAllowed,
     newCallId: () => "call-1",
+    ...more,
   });
   return convertReadableStreamToArray(stream);
 }
@@ -92,6 +102,21 @@ describe("recoverTextToolCalls", () => {
     expect(parts.at(-1)).toEqual(finish());
   });
 
+  it("only says Noted. for a call the turn already made, written out on a step that must answer in words (#75)", async () => {
+    const madeThisTurn = new Set([callKey("assign_role", { person: "Priya", role: "commander" })]);
+    const parts = await recover(textStep([ASSIGN]), false, { madeThisTurn });
+    expect(parts.some((part) => part.type === "tool-call")).toBe(false);
+    expect(textOf(parts)).toBe(REPEATED_CALL_REPLY);
+    // On the reply step no tools are offered at all, so the call names none of them.
+    const read = await recover(textStep([READ]), false, { toolNames: [], madeThisTurn: new Set([callKey("query_metrics", {})]) });
+    expect(textOf(read)).toBe(REPEATED_CALL_REPLY);
+  });
+
+  it("still asks again for a call the turn hasn't made (#75)", async () => {
+    const madeThisTurn = new Set([callKey("assign_role", { role: "commander", person: "Sam" })]);
+    expect(textOf(await recover(textStep([ASSIGN]), false, { madeThisTurn }))).toBe(TEXT_CALL_FALLBACK);
+  });
+
   it("asks again instead of showing a call to an unknown tool", async () => {
     const parts = await recover(textStep(['{"name": "page_everyone", "parameters": {}}']));
     expect(textOf(parts)).toBe(TEXT_CALL_FALLBACK);
@@ -143,5 +168,38 @@ describe("the chat middleware", () => {
     expect(await result.text).toBe("Who is on comms?");
     expect(assigned).toEqual([{ role: "commander", person: "Priya" }]);
     expect(model.doStreamCalls).toHaveLength(2);
+  });
+
+  it("ends in words when the reply step writes out a call the turn already made (#75)", async () => {
+    let reads = 0;
+    const call: StreamPart[] = [
+      { type: "stream-start", warnings: [] },
+      { type: "tool-call", toolCallId: "c1", toolName: "query_metrics", input: "{}" },
+      finish("tool-calls"),
+    ];
+    const model = new MockLanguageModelV4({
+      doStream: [{ stream: convertArrayToReadableStream(call) }, { stream: convertArrayToReadableStream(textStep([READ])) }],
+    });
+    const result = streamText({
+      model: wrapLanguageModel({ model, middleware: chatMiddleware }),
+      prompt: "What do the metrics say?",
+      tools: {
+        query_metrics: tool({
+          description: "Read the metrics.",
+          inputSchema: z.object({}),
+          execute: async () => {
+            reads += 1;
+            return { ok: true, message: "Errors are back to normal." };
+          },
+        }),
+      },
+      // As the IncidentAgent's reply step: no tools offered.
+      prepareStep: ({ stepNumber }) => (stepNumber === 0 ? {} : { toolChoice: "none", activeTools: [] }),
+      stopWhen: isStepCount(3),
+    });
+    expect(await result.text).toBe(REPEATED_CALL_REPLY);
+    expect(reads).toBe(1);
+    expect(model.doStreamCalls).toHaveLength(2);
+    expect(model.doStreamCalls[1]?.tools ?? []).toEqual([]);
   });
 });

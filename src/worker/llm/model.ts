@@ -6,6 +6,7 @@ import {
   wrapLanguageModel,
   type LanguageModelMiddleware,
 } from "ai";
+import { callsThisTurn } from "./repeated-calls";
 import { recoverTextToolCalls } from "./text-tool-calls";
 
 /** The one place the chat model is chosen. */
@@ -28,7 +29,8 @@ export const chatMiddleware: LanguageModelMiddleware = {
     const result = await withRetry(doStream);
     const toolNames = (params.tools ?? []).flatMap((tool) => (tool.type === "function" ? [tool.name] : []));
     const toolsAllowed = toolNames.length > 0 && params.toolChoice?.type !== "none";
-    return { ...result, stream: recoverTextToolCalls(result.stream, { toolNames, toolsAllowed }) };
+    const madeThisTurn = callsThisTurn(params.prompt);
+    return { ...result, stream: recoverTextToolCalls(result.stream, { toolNames, toolsAllowed, madeThisTurn }) };
   },
 };
 

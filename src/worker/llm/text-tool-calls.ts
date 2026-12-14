@@ -1,4 +1,5 @@
 import type { LanguageModelMiddleware } from "ai";
+import { callKey } from "./repeated-calls";
 
 /**
  * Llama 3.3 on Workers AI now and then writes a tool call as its reply text, in its own format
@@ -13,6 +14,12 @@ export type StreamPart = StreamResult["stream"] extends ReadableStream<infer Par
 
 /** Shown instead of a tool call the model wrote out but that can't be made. */
 export const TEXT_CALL_FALLBACK = "I couldn't record that just now. Could you say it again?";
+
+/**
+ * Shown instead of a call the model wrote out again on a step that can't make calls (#75): the
+ * turn already made that call, so nothing was lost and there is nothing to ask again.
+ */
+export const REPEATED_CALL_REPLY = "Noted.";
 
 /** Llama's marker for a tool call written as text; it sometimes leaks into the reply. */
 const PYTHON_TAG = "<|python_tag|>";
@@ -86,9 +93,13 @@ export type TextReading =
   /** Ordinary text. */
   | { kind: "text" };
 
-export function readTextToolCall(text: string, toolNames: readonly string[]): TextReading {
+/**
+ * The call a reply writes out, whatever tool it names; "broken" when the text opens like a call
+ * but doesn't parse as one; undefined for ordinary text.
+ */
+function writtenCall(text: string): { name: string; args: Record<string, unknown> } | "broken" | undefined {
   const rest = body(text);
-  if (!rest.startsWith("{")) return { kind: "text" };
+  if (!rest.startsWith("{")) return undefined;
   const object = leadingObject(rest);
   let parsed: unknown;
   try {
@@ -96,26 +107,34 @@ export function readTextToolCall(text: string, toolNames: readonly string[]): Te
   } catch {
     parsed = undefined;
   }
-  const call = asCall(parsed);
-  if (call && toolNames.includes(call.name)) {
+  return asCall(parsed) ?? (OPENS_LIKE_A_CALL.test(rest) ? "broken" : undefined);
+}
+
+export function readTextToolCall(text: string, toolNames: readonly string[]): TextReading {
+  const call = writtenCall(text);
+  if (call === undefined) return { kind: "text" };
+  if (call !== "broken" && toolNames.includes(call.name)) {
     return { kind: "call", toolName: call.name, input: JSON.stringify(call.args) };
   }
-  return call || OPENS_LIKE_A_CALL.test(rest) ? { kind: "broken" } : { kind: "text" };
+  return { kind: "broken" };
 }
 
 export type RecoveryOptions = {
   /** The function tools offered on this step. */
   toolNames: readonly string[];
-  /** False on a step that must answer in words (tool choice "none"). */
+  /** False on a step that must answer in words (no tools, or tool choice "none"). */
   toolsAllowed: boolean;
+  /** The calls this turn has made so far, by callKey (see callsThisTurn). */
+  madeThisTurn?: ReadonlySet<string>;
   newCallId?: () => string;
 };
 
 /**
  * Passes the model's stream through, except that a text block that might be a written-out tool
  * call is held back until it ends. Then it becomes the tool call (when the step allows tools),
- * the fallback question (when it can't be made), or, being ordinary text, is released unchanged.
- * Text that can't be a call is released as soon as that is clear, so replies still stream.
+ * "Noted." (when it can't be made but the turn already made that call), the fallback question
+ * (when it can't be made), or, being ordinary text, is released unchanged. Text that can't be a
+ * call is released as soon as that is clear, so replies still stream.
  */
 export function recoverTextToolCalls(stream: ReadableStream<StreamPart>, options: RecoveryOptions): ReadableStream<StreamPart> {
   const newCallId = options.newCallId ?? (() => `text-call-${crypto.randomUUID()}`);
@@ -129,17 +148,20 @@ export function recoverTextToolCalls(stream: ReadableStream<StreamPart>, options
 
   const settle = (controller: TransformStreamDefaultController<StreamPart>) => {
     if (!held) return;
-    const reading = readTextToolCall(held.text, options.toolNames);
-    if (reading.kind === "text") return release(controller);
+    const call = writtenCall(held.text);
+    if (call === undefined) return release(controller);
     const id = held.id;
     held = undefined;
-    if (reading.kind === "call" && options.toolsAllowed) {
-      controller.enqueue({ type: "tool-call", toolCallId: newCallId(), toolName: reading.toolName, input: reading.input });
+    if (call !== "broken" && options.toolsAllowed && options.toolNames.includes(call.name)) {
+      controller.enqueue({ type: "tool-call", toolCallId: newCallId(), toolName: call.name, input: JSON.stringify(call.args) });
       madeCall = true;
       return;
     }
+    // The model writing out a call the turn already made is going round in circles: it has no
+    // reply of its own, but nothing failed to record (#75).
+    const repeat = call !== "broken" && options.madeThisTurn?.has(callKey(call.name, call.args));
     controller.enqueue({ type: "text-start", id });
-    controller.enqueue({ type: "text-delta", id, delta: TEXT_CALL_FALLBACK });
+    controller.enqueue({ type: "text-delta", id, delta: repeat ? REPEATED_CALL_REPLY : TEXT_CALL_FALLBACK });
     controller.enqueue({ type: "text-end", id });
   };
 

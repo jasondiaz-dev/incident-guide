@@ -81,6 +81,7 @@ import { mayOpenIncident, tooManyRequests } from "../limits";
 import { judgeChange, judgeContext, JUDGE_MODEL, outcomeFor, type JudgeOutcome } from "../llm/judge";
 import { chatModel, describeChatError } from "../llm/model";
 import { chatInstructions, metricsStatusAdvice, safeTimeZone } from "../llm/prompt";
+import { onlyRepeats } from "../llm/repeated-calls";
 import { extractSlack, type SlackMessage, type SlackOperation } from "../llm/slack-extraction";
 import {
   actionItemStated,
@@ -502,13 +503,16 @@ export class IncidentAgent extends Agent<Env, Incident> {
         judge: this.judgeFor({ message: typed, previousReply: lastReplyText, ...(name ? { author: name } : {}), source: "web" }),
       }),
       stopWhen: isStepCount(MAX_STEPS),
-      prepareStep: ({ stepNumber }) => {
+      prepareStep: ({ stepNumber, steps }) => {
         // The record as it is now, before every step: the model sees its own tool calls take
         // effect, and similar past incidents found while it works (by the opening Workflow, or a
         // search set off when the service became known).
         const instructions = chatInstructions(this.state, new Date(), zone);
-        // However many tools it calls, the turn ends in words.
-        if (stepNumber >= MAX_STEPS - 1) return { instructions, toolChoice: "none" as const };
+        // However many tools it calls, the turn ends in words: on the last step, or as soon as the
+        // model only repeats calls it already made this turn, as it has nothing new to do (#75).
+        // That step is offered no tools. Offered them with tool choice "none", Llama 3.3 wrote a
+        // call out as text there on the live app instead of replying.
+        if (stepNumber >= MAX_STEPS - 1 || onlyRepeats(steps)) return { instructions, toolChoice: "none" as const, activeTools: [] };
         const missing = statedButUnrecorded(this.state, typed, lastReplyText, name);
         return {
           instructions:
