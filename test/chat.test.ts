@@ -1,6 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IncidentAgent } from "../src/worker/agents/incident-agent";
+import { TEXT_CALL_FALLBACK } from "../src/worker/llm/text-tool-calls";
 import { agent, chat, feed, newClient, newId, postChat, record, request, sampleSuspects, settled, WORKSPACE } from "./app";
 import { fakeWorkersAI } from "./fake-ai";
 
@@ -188,6 +189,32 @@ describe("chat turns", () => {
     await chat(id, "Checkout is down");
 
     expect(await feed(id)).toContain("warning: Workers AI couldn't produce a reply just now. Send your message again.");
+  });
+
+  it("ends the turn once the model repeats a call, and doesn't say it failed (#75)", async () => {
+    const read = { calls: [{ name: "query_metrics", args: {} }] };
+    const ai = fakeWorkersAI([
+      { calls: [{ name: "set_service", args: { service: "checkout" } }] },
+      { text: "Recorded." },
+      // As Llama 3.3 did live: it records the comms event, then reads the metrics over and over.
+      { calls: [{ name: "add_timeline_event", args: { kind: "comms", text: "Posted an update to the status page." } }] },
+      ...Array.from({ length: 9 }, () => read),
+    ]);
+    const id = newId();
+    await chat(id, "Checkout is failing", { author: "Sam" });
+    await settled(id);
+    const before = ai.chats.length;
+
+    const reply = await chat(id, "Posted an update to the status page.", { author: "Sam" });
+
+    const state = await settled(id);
+    expect(state.timeline.map((entry) => `${entry.kind}: ${entry.text}`)).toContain("comms: Posted an update to the status page.");
+    // The reply wrote the read out again. Nothing failed, so it doesn't ask to say it again.
+    expect(reply.body).not.toContain(TEXT_CALL_FALLBACK);
+    expect((await feed(id)).filter((line) => line.startsWith("guide:")).at(-1)).toBe("guide: Noted.");
+    // The comms event, a read, its repeat, then the reply, which is offered no tools to call.
+    expect(ai.chats.length - before).toBe(4);
+    expect(ai.chats.at(-1)?.tools ?? []).toEqual([]);
   });
 });
 
