@@ -388,7 +388,7 @@ test("records the audit entries nearest the fault that the ranking can read, not
   });
   const live = [
     ...Array.from({ length: 25 }, (_, index) => read(index)),
-    ...Array.from({ length: 5 }, (_, index) => ({ ...read(30 + index), action: { ...read(30 + index).action, type: "view" } })),
+    ...Array.from({ length: 5 }, (_, index) => ({ ...read(30 + index), action: { ...read(30 + index).action, type: "view" }, resource: { scope: "account" } })),
     { // the deploy's subdomain entry
       action: { time: "2026-01-05T10:00:01.000Z", type: "create", result: "success", description: "Update Worker Script Subdomain" },
       resource: { scope: "accounts", product: "workers", type: "script", id: "acme-checkout" },
@@ -402,6 +402,23 @@ test("records the audit entries nearest the fault that the ranking can read, not
   ];
   const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
   assert.deepEqual(fixture.audit.map(({ offsetMin, raw }) => [offsetMin, raw?.uri]), [[-5, "/workers/scripts/acme-checkout/settings"]]);
+});
+
+test("keeps the 20 audit entries nearest the fault, the earlier one on a tie, newest first", async () => {
+  // Unnamed entries in an account scope survive every filter but the 20-entry cut. One per minute
+  // either side of the fault, except +10: the nearest 20 end on the tie at 11 minutes.
+  const minutes = [
+    ...Array.from({ length: 13 }, (_, index) => -(index + 1)),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12],
+  ];
+  const live = minutes.map((minute) => ({
+    action: { time: new Date(Date.parse(fault) + minute * 60_000).toISOString(), type: "update", result: "success" },
+    resource: { scope: "account", product: "dns", type: "dns_record" },
+  }));
+  assert.ok(live.length > 20);
+  const fixture = await recordFixture(env, { worker: "acme-checkout", fault, rollback, now: recordAt, fetcher: recordingFetcher(live) });
+  assert.deepEqual(fixture.audit.map(({ offsetMin }) => offsetMin),
+    [9, 8, 7, 6, 5, 4, 3, 2, 1, -1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11]);
 });
 
 test("keeps a tail session's description, and no other, so the replay drops it too", async () => {

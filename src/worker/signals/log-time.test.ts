@@ -6,6 +6,11 @@ describe("logTime", () => {
     expect(logTime("2026-12-13 19:06:07")).toBe(Date.UTC(2026, 11, 13, 19, 6, 7));
   });
 
+  it("reads a zoneless time with a short or long fraction as UTC, truncated to milliseconds", () => {
+    expect(logTime("2026-12-13 19:06:07.5")).toBe(Date.UTC(2026, 11, 13, 19, 6, 7, 500));
+    expect(logTime("2026-12-13 19:06:07.123456")).toBe(Date.UTC(2026, 11, 13, 19, 6, 7, 123));
+  });
+
   it("parses ISO datetime without timezone as UTC", () => {
     expect(logTime("2026-12-13T19:06:07")).toBe(Date.UTC(2026, 11, 13, 19, 6, 7));
   });

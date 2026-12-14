@@ -237,6 +237,15 @@ function scriptUri(uri, worker) {
   return script + rest.replace(/^\/(versions|tails)\/[^/]+$/, "/$1");
 }
 
+/** The `limit` entries nearest `fault` (ties go to the earlier one), newest first. Each time is parsed once. */
+function nearestToFault(entries, fault, limit) {
+  return entries.map((entry) => ({ entry, time: Date.parse(entry.action.time) }))
+    .sort((a, b) => Math.abs(a.time - fault) - Math.abs(b.time - fault) || a.time - b.time)
+    .slice(0, limit)
+    .sort((a, b) => b.time - a.time)
+    .map(({ entry }) => entry);
+}
+
 /**
  * The audit log from 6 hours before the fault: the 20 entries nearest the fault that the ranking
  * can consider (newest first), so not views, and not an unnamed entry whose scope isn't one of
@@ -250,18 +259,15 @@ async function recordAudit(reads, worker, fault, end, deployed) {
   const before = iso(end);
   const reply = await reads.audit({ since, before, limit: 500, direction: "desc" });
   const audit = requireResult(reply, "Audit log", (data) => data?.result);
-  return list(audit).filter((entry) => {
+  const kept = list(audit).filter((entry) => {
     const time = Date.parse(entry?.action?.time);
     if (!Number.isFinite(time) || !["create", "update", "delete"].includes(entry.action.type)) return false;
     const script = typeof entry.raw?.uri === "string" && entry.raw.uri.match(/\/workers\/scripts\/([^/?]+)/)?.[1];
     const scope = typeof entry.resource?.scope === "string" ? entry.resource.scope.trim().toLowerCase() : "";
     if (!script && scope && !ACCOUNT_SCOPES.includes(scope)) return false;
     return (!script || script === worker) && !deploySettings(entry, deployed);
-  }).map((entry) => ({ entry, distance: Math.abs(Date.parse(entry.action.time) - fault) }))
-    .sort((a, b) => a.distance - b.distance || Date.parse(a.entry.action.time) - Date.parse(b.entry.action.time))
-    .slice(0, 20).map(({ entry }) => entry)
-    .sort((a, b) => Date.parse(b.action.time) - Date.parse(a.action.time))
-    .map((entry, index) => {
+  });
+  return nearestToFault(kept, fault, 20).map((entry, index) => {
     const type = entry.resource?.type;
     const product = entry.resource?.product;
     const uri = scriptUri(entry.raw?.uri, worker);

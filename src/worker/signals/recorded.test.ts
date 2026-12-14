@@ -33,6 +33,7 @@ const BAD_TAG = "ff79b37";
 const BAD_REF = BAD.slice(0, 7);
 const GOOD_TAG = "5322486";
 const rollbackAt = at(14);
+const IMPACT = "93 of 372 requests failed (25.0%) over 15 min.";
 
 const sum = (rows: typeof recorded.segments.fault, key: "requests" | "errors") =>
   rows.reduce((total, row) => total + row.graphql.sum[key], 0);
@@ -74,13 +75,14 @@ describe("the recorded run, replayed", () => {
     const read = await readSignals(client(now, rollbackAt), target, record, { now: new Date(now) });
     expect(read.rollback).toEqual({ at: rollbackAt, versionId: GOOD, versionNumber: recorded.versions.good.number });
     const { incident, added } = applySignalsRead(record, read, context(now));
-    expect(incident.metrics).toMatchObject({ phase: "recovered" });
+    expect(incident.metrics).toMatchObject({ phase: "recovered", recoveredAt: at(15) });
     const recovery = added.find((signal) => signal.kind === "recovery")?.summary;
-    expect(recovery).toContain("A rollback deployment at");
+    expect(recovery).toContain("A rollback deployment at 12:14 UTC put version 1 back.");
+    expect(recovery).toContain(IMPACT);
 
     const impact = await readImpact(client(now, rollbackAt), { worker: SIMULATED_WORKER, from: at(0), to: at(15) }, "metrics");
     expect(impact.impact).toMatchObject({ failedRequests: failed, requests, minutes: 15, from: at(0), to: at(15) });
-    expect(impactText(impact.impact)).toBe("93 of 372 requests failed (25.0%) over 15 min.");
+    expect(impactText(impact.impact)).toBe(IMPACT);
     expect(impact.partial).toBe(false);
   });
 
@@ -104,7 +106,7 @@ describe("the recorded run, replayed", () => {
     const [top] = result.found;
     expect(top).toMatchObject({ source: "cloudflare", where: SIMULATED_WORKER, status: "suspected", confidence: "high" });
     expect(top).not.toHaveProperty("commitUrl");
-    expect(top!.evidence).toContain(BAD_REF);
+    expect(top!.evidence).toBe(`deployed in the onset minute; its version ${BAD_REF} carries 100% of failures`);
     expect(top!.suggestedFix).toContain(`version ${GOOD.slice(0, 7)} (${GOOD_TAG})`);
     expect(top!.suggestedFix).toContain(SIMULATED_WORKER);
   });
