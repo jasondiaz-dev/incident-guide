@@ -1,10 +1,12 @@
 # Incident Guide
 
-> An AI teammate for whoever is running an outage, built on Cloudflare Workers AI, Agents and Workflows · **Live: https://cf-ai-incident-guide.jmdiaz.workers.dev**
+> An AI teammate for whoever is running an outage, built on Cloudflare Workers AI, Agents and Workflows.
+>
+> **Live: https://cf-ai-incident-guide.jmdiaz.workers.dev**
 
-During an outage the incident commander is fixing the problem, coordinating people and keeping the record, and the record suffers first. Incident Guide keeps it for them: responders talk in the web chat or the incident's Slack channel, and the Guide keeps one structured record (severity, status, roles, impact, timeline, action items) in step across Slack, Jira and the web view. It reads the service's Cloudflare metrics and logs to find when errors started, ranks recent GitHub and Cloudflare changes against that minute for people to confirm or rule out, reminds them when a status update is due, drafts a blameless postmortem when the incident resolves, and recalls similar past incidents. It was built for Cloudflare's AI-powered application assignment.
+During an outage the incident commander is fixing the problem, coordinating people and keeping the record, and the record suffers first. Incident Guide keeps it for them: responders talk in the web chat or the incident's Slack channel, and the Guide keeps one structured record (severity, status, roles, impact, timeline, action items) in step across Slack, Jira and the web view. It reads the service's Cloudflare metrics and logs to find when errors started, ranks recent GitHub and Cloudflare changes against that minute for people to confirm or rule out, reminds them when a status update is due, drafts a blameless postmortem when the incident resolves, and recalls similar past incidents.
 
-[Design](docs/DESIGN.md) · [Reference](docs/REFERENCE.md) · [Issues](https://github.com/tacomaboy/cf_ai_incident_guide/issues)
+[Design](docs/DESIGN.md) | [Reference](docs/REFERENCE.md) | [Issues](https://github.com/tacomaboy/cf_ai_incident_guide/issues)
 
 ## Try it (about 10 minutes)
 
@@ -24,7 +26,7 @@ Open the live link in a fresh browser window (a private one works); nothing need
 
 **Limits.** The demo is public, so requests that use the model are limited per IP address (6 chat messages, setup retries, postmortem reruns or similarity searches a minute, plus 3 new incidents and 10 decisions a minute; two browsers on one network share them), and the Guide answers one message at a time per incident. It runs on a free account: if the day's Workers AI allowance runs out, the Guide says so and answers again after midnight UTC. [All limits](docs/REFERENCE.md#rate-limits)
 
-**What's real.** The real Slack, Jira, GitHub and Cloudflare integrations serve one connected workspace, which reviewers can't join. The Cloudflare part was exercised against a real Worker, `acme-checkout` (its code is in a private repository), with a real fault and rollback on 2026-12-13. That run was recorded as a scrubbed fixture, and a test replays it: the onset lands in the fault minute, the bad deploy is the top lead at High confidence, and the recovery is found ([#20](https://github.com/tacomaboy/cf_ai_incident_guide/issues/20), [#69](https://github.com/tacomaboy/cf_ai_incident_guide/issues/69)). The change scan reads the Worker's deployments and the account's audit log, including account and zone changes such as DNS or WAF rules ([#68](https://github.com/tacomaboy/cf_ai_incident_guide/issues/68)).
+**What's real.** The real Slack, Jira, GitHub and Cloudflare integrations serve one connected workspace, which visitors can't join. The Cloudflare part was exercised against a real Worker, `acme-checkout` (its code is in a private repository), with a real fault and rollback on 2026-12-13. That run was recorded as a scrubbed fixture, and a test replays it: the onset lands in the fault minute, the bad deploy is the top lead at High confidence, and the recovery is found ([#20](https://github.com/tacomaboy/cf_ai_incident_guide/issues/20), [#69](https://github.com/tacomaboy/cf_ai_incident_guide/issues/69)). The change scan reads the Worker's deployments and the account's audit log, including account and zone changes such as DNS or WAF rules ([#68](https://github.com/tacomaboy/cf_ai_incident_guide/issues/68)).
 
 ## Architecture
 
@@ -98,14 +100,14 @@ Each links to the part of [DESIGN.md](docs/DESIGN.md) with the detail and the te
 13. **Per-IP rate limits plus one turn per incident.** The browser makes up its workspace id, so limits are per IP. The rate-limit binding syncs eventually (a burst of ten got through in production), so one chat turn at a time per incident is the exact guard. Rejected: per-workspace limits, or the binding alone. [Design](docs/DESIGN.md#scope)
 14. **Names are identities; no sign-in.** A "Posting as" name is taken as given: role confirmation trusts it, and the browser's random workspace id is the credential for deleting data. A production version would tie names to signed-in users. Rejected: sign-in, which is out of scope for the submission ([#37](https://github.com/tacomaboy/cf_ai_incident_guide/issues/37)). [Design](docs/DESIGN.md#web-app-transport-http-in-sse-out)
 
-## How it meets the assignment
+## How it uses Cloudflare
 
 | Component | How | Issues |
 |---|---|---|
 | LLM | Llama 3.3 70B on Workers AI: chat with eleven validated tools, incident titles, change reasons and the postmortem. Gemma 4 26B A4B as the judge, and bge-base embeddings for memory | [#3](https://github.com/tacomaboy/cf_ai_incident_guide/issues/3), [#4](https://github.com/tacomaboy/cf_ai_incident_guide/issues/4), [#17](https://github.com/tacomaboy/cf_ai_incident_guide/issues/17), [#57](https://github.com/tacomaboy/cf_ai_incident_guide/issues/57) |
-| Workflow / coordination | An agent (Durable Object) per incident and per workspace, `IncidentOpenWorkflow` and `PostmortemWorkflow`, an outbox that keeps Slack, Jira and the web view in step, and the agent's scheduler for reminders, the metrics watch and change scans | [#4](https://github.com/tacomaboy/cf_ai_incident_guide/issues/4), [#14](https://github.com/tacomaboy/cf_ai_incident_guide/issues/14), [#17](https://github.com/tacomaboy/cf_ai_incident_guide/issues/17), [#19](https://github.com/tacomaboy/cf_ai_incident_guide/issues/19) |
-| User input via chat or voice | Chat: the web chat (HTTP in, SSE out) and the incident's Slack channel ([Slack commands](docs/REFERENCE.md#slack-commands)). Voice input isn't built; it is an open stretch goal | [#5](https://github.com/tacomaboy/cf_ai_incident_guide/issues/5), [#15](https://github.com/tacomaboy/cf_ai_incident_guide/issues/15), [#12](https://github.com/tacomaboy/cf_ai_incident_guide/issues/12) |
-| Memory or state | Per incident: the record in the agent's state, and the activity feed and outbox in its SQLite. Per workspace: incident numbers, webhook routing, past incidents with their summaries, open action items and embeddings, the dashboard token and calls to join | [#6](https://github.com/tacomaboy/cf_ai_incident_guide/issues/6) |
+| Workflows and coordination | An agent (Durable Object) per incident and per workspace, `IncidentOpenWorkflow` and `PostmortemWorkflow`, an outbox that keeps Slack, Jira and the web view in step, and the agent's scheduler for reminders, the metrics watch and change scans | [#4](https://github.com/tacomaboy/cf_ai_incident_guide/issues/4), [#14](https://github.com/tacomaboy/cf_ai_incident_guide/issues/14), [#17](https://github.com/tacomaboy/cf_ai_incident_guide/issues/17), [#19](https://github.com/tacomaboy/cf_ai_incident_guide/issues/19) |
+| User input | The web chat (HTTP in, SSE out) and the incident's Slack channel ([Slack commands](docs/REFERENCE.md#slack-commands)). Voice input is an open stretch goal | [#5](https://github.com/tacomaboy/cf_ai_incident_guide/issues/5), [#15](https://github.com/tacomaboy/cf_ai_incident_guide/issues/15), [#12](https://github.com/tacomaboy/cf_ai_incident_guide/issues/12) |
+| Memory and state | Per incident: the record in the agent's state, and the activity feed and outbox in its SQLite. Per workspace: incident numbers, webhook routing, past incidents with their summaries, open action items and embeddings, the dashboard token and calls to join | [#6](https://github.com/tacomaboy/cf_ai_incident_guide/issues/6) |
 
 ## Run it locally
 
