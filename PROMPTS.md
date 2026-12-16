@@ -1,6 +1,6 @@
 # Prompt history
 
-AI-assisted coding was used to build this project, and the assignment asks for the prompt history. This file is that record: every prompt given to the coding agents, verbatim, oldest first.
+AI coding agents were used to build this project, and this file is the record of that work: every prompt given to them, verbatim, oldest first.
 
 - **Agents:** Claude Code (Anthropic), in the Claude desktop app, did most of the work. Codex (OpenAI), in the Codex desktop app, built PRs #45 to #51 and answered the review comments on PR #52, from 2026-12-04 to 2026-12-06.
 - **How it is recorded:** `.claude/settings.json` registers `tools/log-prompt.mjs` as a `UserPromptSubmit` hook, which appends each Claude Code prompt to this file the moment it is submitted. Codex has no such hook, so the prompts typed in Codex were copied in by hand from its session file, verbatim, and placed at their own times. Their headings say "Codex session". One of them was only a pasted screenshot, shown as `[screenshot]`.
