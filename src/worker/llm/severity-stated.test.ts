@@ -33,7 +33,7 @@ describe("severitiesStated: two levels, or one off the scale, are unclear (#13)"
     ["yes", "SEV2, though it could become SEV1. Who is running the incident?", unclear("SEV1", "SEV2")],
     ["SEV1 or SEV2, not sure", "", unclear("SEV1", "SEV2")],
     ["SEV1-SEV2", "", unclear("SEV1", "SEV2")],
-    ["from SEV1 to SEV2, or maybe SEV3", "", unclear("SEV2", "SEV3")],
+    ["from SEV1 to SEV2, or maybe SEV3", "", unclear("SEV1", "SEV2", "SEV3")], // a hedge: nothing is old
     ["SEV0", "", unclear()],
     ["SEV4", "", unclear()],
     ["P0", "", unclear()],
@@ -62,4 +62,93 @@ describe("statedButUnrecorded with a change of level (#13)", () => {
     expect(statedButUnrecorded({ severity: null, roles: {} }, "yes", "SEV2, though it could become SEV1.", "Priya")).toEqual([]);
     expect(statedButUnrecorded({ severity: null, roles: {} }, "SEV0", "", "Priya")).toEqual([]);
   });
+});
+
+describe("severitiesStated: a hedge, a range or a bare 'X to Y' is not a change (#13)", () => {
+  it.each<[string, string, SeverityStated]>([
+    ["yes, fully down", "Severity can go from SEV1 to SEV3 depending on impact, so is checkout fully down?", unclear("SEV1", "SEV3")],
+    ["somewhere from SEV1 to SEV2, not sure", "", unclear("SEV1", "SEV2")],
+    ["I'd say SEV2 to SEV3", "", unclear("SEV2", "SEV3")],
+    ["SEV2 to SEV1 if it gets worse", "", unclear("SEV1", "SEV2")],
+    ["yes", "Could this go from SEV2 to SEV1 if more customers are hit?", unclear("SEV1", "SEV2")],
+    ["yes", "Should this be anywhere from SEV1 to SEV3?", unclear("SEV1", "SEV3")],
+    ["sev2 to sev1 if it gets worse", "", unclear("SEV1", "SEV2")],
+    ["Let's start from sev2 and move to sev1 if needed", "", unclear("SEV1", "SEV2")],
+    ["If it gets worse we'll go from sev2 to sev1", "", unclear("SEV1", "SEV2")],
+    ["We may need to go from sev2 to sev1 soon", "", unclear("SEV1", "SEV2")],
+    ["sev2 -> sev1 if payments fail too", "", unclear("SEV1", "SEV2")],
+    ["Could be anywhere from sev1 to sev2", "", unclear("SEV1", "SEV2")],
+    ["Somewhere in the sev2 to sev3 range", "", unclear("SEV2", "SEV3")],
+    ["anywhere from SEV2 to SEV3 depending on how many customers", "", unclear("SEV2", "SEV3")],
+    ["Our runbooks cover sev1 to sev3", "", unclear("SEV1", "SEV3")],
+    ["yes", "Would you like me to set a severity (SEV1 to SEV3)?", unclear("SEV1", "SEV3")],
+    ["sure", "Which level from SEV1 to SEV3 fits best?", unclear("SEV1", "SEV3")],
+    ["yes", "Should I set a severity from SEV1 to SEV3 now?", unclear("SEV1", "SEV3")],
+    ["yes", "Is this SEV1 to SEV2 territory?", unclear("SEV1", "SEV2")],
+  ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
+});
+
+describe("severitiesStated: 'was' sets a level aside only beside a new one (#13)", () => {
+  it.each<[string, SeverityStated]>([
+    ["It was SEV2 all along, SEV1 was an overreaction", unclear("SEV1", "SEV2")],
+    ["Sorry, it was sev2, I typed sev1 by mistake", unclear("SEV1", "SEV2")],
+    ["What I meant was sev2, I wrote sev1", unclear("SEV1", "SEV2")],
+    ["Decided it was a sev2, sev1 felt like overkill", unclear("SEV1", "SEV2")],
+    ["Turns out it was sev2; we over-called sev1", unclear("SEV1", "SEV2")],
+    ["It was sev2 the whole time, sev1 was a mistake", unclear("SEV1", "SEV2")],
+    ["We agreed it was sev2 and that sev1 is too much", unclear("SEV1", "SEV2")],
+    ["Priya said it was SEV2, Sam thought SEV1", unclear("SEV1", "SEV2")],
+    ["It was SEV2 but now it's worse", level("SEV2")],
+  ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
+});
+
+describe("severitiesStated: a negated or held-off change records nothing (#13)", () => {
+  it.each([
+    "Don't downgrade from SEV1 to SEV2",
+    "Let's not downgrade from SEV1 to SEV2 yet",
+    "We're not going from sev1 to sev2",
+    "I wouldn't go from sev1 to sev2",
+    "Don't change it from sev1 to sev2 yet",
+    "Hold off on sev1 -> sev2",
+    "Too early for sev1 -> sev2",
+    "Hold off on SEV1",
+  ])("finds no level in %j", (message) => expect(severitiesStated(message, "")).toEqual(NONE));
+});
+
+describe("severitiesStated: only an old level is no level (#13)", () => {
+  it.each<[string, string]>([
+    ["downgrade from SEV1", ""],
+    ["upgrade from SEV3", ""],
+    ["lower it from sev1", ""],
+    ["instead of SEV1", ""],
+    ["yes", "Should I downgrade from SEV1?"],
+    ["yes", "The impact has grown. Should I move it up from SEV2?"],
+    ["ok", "The previous incident on checkout was SEV1. Who is running this one?"],
+  ])("finds no level in %j after %j", (message, reply) => expect(severitiesStated(message, reply)).toEqual(NONE));
+});
+
+describe("severitiesStated: a bare-number shorthand is unclear (#13)", () => {
+  it.each<[string, SeverityStated]>([
+    ["sev1 -> 2", unclear("SEV1")],
+    ["sev1 -&gt; 2", unclear("SEV1")],
+    ["sev 1 → 2", unclear("SEV1")],
+    ["sev2→1", unclear("SEV2")],
+    ["sev2->1", unclear("SEV2")],
+    ["from sev2 to 3", unclear("SEV2")],
+    ["downgrade from sev 1 to 2", unclear("SEV1")],
+    ["downgrade from SEV1 to 2", unclear("SEV1")],
+    ["sev 1 to 2", unclear("SEV1")],
+    ["bump sev 2 to 1", unclear("SEV2")],
+    ["bump from sev 2 to 1", unclear("SEV2")],
+    ["P1 -> 2", unclear("SEV1")],
+    ["sev one to two", unclear("SEV1")],
+    ["sev 1 or 2", unclear("SEV1")],
+    ["sev1/2", unclear("SEV1")],
+    ["probably a sev1/2", unclear("SEV1")],
+    ["this is a sev 2-3", unclear("SEV2")],
+  ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
+
+  it.each(["sev-2", "it's a sev 2"])("reads %j as one level", (message) =>
+    expect(severitiesStated(message, "")).toEqual(level("SEV2")),
+  );
 });
