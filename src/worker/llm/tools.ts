@@ -8,7 +8,6 @@ import {
   SUSPECT_STATUSES,
   type Incident,
   type Role,
-  type Severity,
   type Source,
   type SuspectedChange,
   type SuspectStatus,
@@ -27,7 +26,7 @@ import {
 import { proposeRole } from "../../shared/roles";
 import { decideSuspect, findSuspect, STATUS_DECISION } from "../../shared/suspects";
 import type { JudgedTool, JudgeOutcome } from "./judge";
-import type { StatedStatus } from "./stated";
+import type { SeverityStated, StatedStatus } from "./stated";
 
 /**
  * The record tools the model may call. Each one is validated in code before it touches the
@@ -65,8 +64,8 @@ export type ToolContext = {
   /** Whether the record changed the field or a channel reported it after this time (ms). */
   fieldChangedAfter?: (field: "status" | "severity", at: number) => boolean;
   mayResolve: boolean;
-  /** Severities the person's latest message gave (see severitiesStated); empty means none. */
-  severitiesStated: Severity[];
+  /** What the person's latest message says about severity (see severitiesStated). */
+  severitiesStated: SeverityStated;
   /** Whether the person's latest message gives this role to this person (see roleStated). */
   mayAssignRole: (role: Role, person: string) => boolean;
   /** What the person's latest message says about a change worth a look (see suspectDecisionStated). */
@@ -254,7 +253,7 @@ export function recordTools(record: RecordAccess, context: ToolContext) {
         if (early) return early;
         // Severity sets the update cadence (and, with Slack and Jira, who gets paged), so it is
         // only ever what a person said: never the model's guess (#31). The rules, then the judge (#57).
-        const stated = context.severitiesStated;
+        const stated = context.severitiesStated.kind === "level" ? [context.severitiesStated.level] : [];
         if (!stated.includes(severity)) {
           const proposal: PendingProposal = { tool: "set_severity", input: { severity } };
           const basis = pendingBasis(record.read(), proposal);

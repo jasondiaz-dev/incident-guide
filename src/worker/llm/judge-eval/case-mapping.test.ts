@@ -12,14 +12,18 @@ describe("judge case mapping", () => {
   it("proposes severities from the result and both text fields, including negated mentions", () => {
     const rows = mapGateCall({
       fn: "severitiesStated", test: "severities",
-      args: ["It's not sev 1.", "Should I set severity three?"], result: ["SEV2"],
+      args: ["It's not sev 1.", "Should I set severity three?"], result: { kind: "level", level: "SEV2" },
     });
     expect(rows.map(({ change, expected }) => [change, expected])).toEqual([
       ["Set the severity to SEV1", false], ["Set the severity to SEV2", true], ["Set the severity to SEV3", false],
     ]);
     expect(rows[0]?.context).toEqual(["Severity now: not set"]);
-    expect(mapGateCall({ fn: "severitiesStated", test: "fallback", args: ["Checking logs", ""], result: [] }))
+    expect(mapGateCall({ fn: "severitiesStated", test: "fallback", args: ["Checking logs", ""], result: { kind: "none" } }))
       .toMatchObject([{ input: { severity: "SEV2" }, expected: false }]);
+  });
+
+  it("maps an unclear result to no cases", () => {
+    expect(mapGateCall({ fn: "severitiesStated", test: "unclear", args: ["yes", "SEV2, though it could become SEV1."], result: { kind: "unclear", levels: ["SEV1", "SEV2"] } })).toEqual([]);
   });
 
   it("keeps the writer for roles and assigns the same ID across source tests", () => {

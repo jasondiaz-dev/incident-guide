@@ -722,7 +722,7 @@ export class IncidentAgent extends Agent<Env, Incident> {
         ...(author ? { author } : {}),
         now: () => (Number.isFinite(at.getTime()) ? at : new Date()),
         mayResolve: true,
-        severitiesStated: entry.tool === "set_severity" ? [entry.input.severity] : [],
+        severitiesStated: entry.tool === "set_severity" ? { kind: "level", level: entry.input.severity } : { kind: "none" },
         mayAssignRole: () => false,
         suspectDecision: () => (entry.tool === "mark_suspect" ? entry.input.status : null),
         // A hold from before the judge rechecked decisions may already have the newer status as its basis.
@@ -1901,7 +1901,8 @@ export class IncidentAgent extends Agent<Env, Incident> {
       case "severity": {
         const { severity } = operation;
         let outcome: JudgeOutcome = "apply";
-        if (!severitiesStated(message.text, "").includes(severity)) {
+        const stated = severitiesStated(message.text, "");
+        if (!(stated.kind === "level" && stated.level === severity)) {
           if (this.state.severity === severity) break;
           outcome = await heard.judge({ tool: "set_severity", change: pendingSummary({ tool: "set_severity", input: { severity } }) });
           if (outcome === "ask") break;

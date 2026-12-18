@@ -23,9 +23,18 @@ const SEV_MENTION = /\bsev(?:erity)?[\s-]*([1-3]|one|two|three)\b/gi;
 /** "P1" as an alias for SEV1. */
 const P_MENTION = /\bp([1-3])\b/gi;
 
-/** Curly apostrophes, as phones type them, read as straight ones. */
+/**
+ * Curly apostrophes, as phones type them, read as straight ones, and Slack's `&lt;`, `&gt;` and
+ * `&amp;` read as what was typed (a typed "->" arrives as "-&gt;"). `&amp;` goes last so
+ * "&amp;gt;" isn't decoded twice. This runs on the whole text, before it is split into sentences,
+ * because the ";" of "&gt;" would otherwise split an arrow from the level after it.
+ */
 function plain(text: string): string {
-  return text.replace(/[\u2018\u2019]/g, "'");
+  return text
+    .replace(/[‘’]/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
 }
 
 const NEGATION = /\b(?:not|no|never|nobody|cannot)\b|n't\b/i;
@@ -48,25 +57,72 @@ function sentences(text: string): { text: string; asks: boolean }[] {
   }));
 }
 
+/** "SEV0", "sev four", "severity 5", "P0": a level the scale doesn't have. */
+const OFF_SEV_MENTION = /\bsev(?:erity)?[\s-]*(?:[04-9]|zero|four|five)\b/gi;
+const OFF_P_MENTION = /\bp[04-9]\b/gi;
+
+const ANOTHER_LEVEL = String.raw`(?:sev(?:erity)?[\s-]*(?:[1-3]|one|two|three)\b|p[1-3]\b)`;
+/** What follows a level that has been replaced: "SEV1 -> SEV2". */
+const ARROW_AFTER = new RegExp(String.raw`^\s*(?:-->|->|→|=>|⇒)\s*${ANOTHER_LEVEL}`, "i");
+/** "SEV1 to SEV2". */
+const TO_AFTER = new RegExp(String.raw`^\s*to\b\s*${ANOTHER_LEVEL}`, "i");
+/** What precedes a level that has been replaced ("it was SEV2", "make it SEV2 instead of SEV1"). */
+const REPLACED_AFTER = /(?:^|\W)(?:was|were|used to be|instead of|rather than)\s*(?:(?:a|an|the)\s+)?$/i;
+const FROM_BEFORE = /(?:^|\W)from\s*(?:(?:a|an|the)\s+)?$/i;
+
+/** What a person (or the Guide's reply) says about severity (#13). */
+export type SeverityStated =
+  | { kind: "level"; level: Severity }
+  | { kind: "none" }
+  | { kind: "unclear"; levels: Severity[] };
+
 /**
- * Severities the text gives, leaving out negated ones ("not a SEV1", "don't set SEV1 yet") and,
+ * The level the text gives, leaving out negated ones ("not a SEV1", "don't set SEV1 yet") and,
  * from a person, ones they only ask about ("Is this a SEV1?"). The Guide's own suggestion is often
  * a question ("Should I set SEV1?"), so its questions count.
+ *
+ * A change of level records the level it moves to: a mention is old when it follows "from", "was",
+ * "instead of" and the like, or is followed by an arrow or "to" and another level. Levels left once
+ * the old ones are set aside are the candidates; with no old-level wording, or only old ones, all
+ * named levels are. Two candidates, or any level off the scale (SEV0, SEV4, P0), are unclear.
  */
-function severitiesIn(text: string, { questionsCount }: { questionsCount: boolean }): Severity[] {
-  const found = new Set<Severity>();
+function levelIn(text: string, { questionsCount }: { questionsCount: boolean }): SeverityStated {
+  const named = new Set<Severity>();
+  const current = new Set<Severity>();
+  let offScale = false;
   for (const sentence of sentences(text)) {
     if (sentence.asks && !questionsCount) continue;
+    const mentions: { level: Severity; start: number; end: number }[] = [];
     for (const match of sentence.text.matchAll(SEV_MENTION)) {
-      if (negated(sentence.text, match.index)) continue;
-      const level = NUMBER_WORDS[match[1]!.toLowerCase()] ?? match[1];
-      found.add(`SEV${level}` as Severity);
+      const number = NUMBER_WORDS[match[1]!.toLowerCase()] ?? match[1];
+      mentions.push({ level: `SEV${number}` as Severity, start: match.index, end: match.index + match[0].length });
     }
     for (const match of sentence.text.matchAll(P_MENTION)) {
-      if (!negated(sentence.text, match.index)) found.add(`SEV${match[1]}` as Severity);
+      mentions.push({ level: `SEV${match[1]}` as Severity, start: match.index, end: match.index + match[0].length });
+    }
+    for (const match of [...sentence.text.matchAll(OFF_SEV_MENTION), ...sentence.text.matchAll(OFF_P_MENTION)]) {
+      if (!negated(sentence.text, match.index)) offScale = true;
+    }
+    for (const { level, start, end } of mentions) {
+      if (negated(sentence.text, start)) continue;
+      named.add(level);
+      const before = sentence.text.slice(0, start);
+      const after = sentence.text.slice(end);
+      // The Guide's statements of a range ("runs from SEV1 to SEV3") aren't a change of level:
+      // "from" and "to" count only where the Guide asks ("Should I move it from SEV2 to SEV1?").
+      const fromTo = !questionsCount || sentence.asks;
+      const old =
+        REPLACED_AFTER.test(before) ||
+        ARROW_AFTER.test(after) ||
+        (fromTo && (FROM_BEFORE.test(before) || TO_AFTER.test(after)));
+      if (!old) current.add(level);
     }
   }
-  return SEVERITIES.filter((severity) => found.has(severity));
+  const candidates = SEVERITIES.filter((severity) => (current.size > 0 ? current : named).has(severity));
+  if (offScale) return { kind: "unclear", levels: candidates };
+  if (candidates.length === 0) return { kind: "none" };
+  if (candidates.length === 1) return { kind: "level", level: candidates[0]! };
+  return { kind: "unclear", levels: candidates };
 }
 
 // "Right" and "correct" count only on their own ("Right.", "that's correct"), not as the first
@@ -75,13 +131,14 @@ const AGREES =
   /^\s*(?:(?:yes|yep|yeah|yup|sure|ok(?:ay)?|agreed?|go ahead|go with (?:it|that)|do it|set it|sounds (?:right|good))\b|(?:that'?s )?(?:right|correct)\s*(?:[.,!]|$))/i;
 
 /**
- * The severities the record may be set to: those the message states, or, when the message only
- * agrees ("yes") right after the Guide suggested one, the one it suggested.
+ * The severity the record may be set to: the level the message states, or, when the message only
+ * agrees ("yes") right after the Guide suggested one, the one it suggested. A message that names two
+ * levels, or one off the scale, is `unclear`: it records nothing and the Guide asks which is meant.
  */
-export function severitiesStated(message: string, previousGuideReply: string): Severity[] {
-  const stated = severitiesIn(message, { questionsCount: false });
-  if (stated.length > 0) return stated;
-  return AGREES.test(plain(message)) ? severitiesIn(previousGuideReply, { questionsCount: true }) : [];
+export function severitiesStated(message: string, previousGuideReply: string): SeverityStated {
+  const stated = levelIn(message, { questionsCount: false });
+  if (stated.kind !== "none") return stated;
+  return AGREES.test(plain(message)) ? levelIn(previousGuideReply, { questionsCount: true }) : stated;
 }
 
 const ROLE_WORDS: Record<Role, RegExp> = {
@@ -827,8 +884,8 @@ export function statedButUnrecorded(
   author?: string,
 ): string[] {
   const missing: string[] = [];
-  const severities = severitiesStated(message, previousGuideReply);
-  if (severities.length === 1 && record.severity !== severities[0]) missing.push(`severity ${severities[0]}`);
+  const severity = severitiesStated(message, previousGuideReply);
+  if (severity.kind === "level" && record.severity !== severity.level) missing.push(`severity ${severity.level}`);
   const writer = author ?? UNNAMED_WRITER;
   for (const role of ROLES) {
     const named = [record.roles[role], record.proposedRoles?.[role]?.person];

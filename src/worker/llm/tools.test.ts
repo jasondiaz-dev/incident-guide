@@ -27,7 +27,7 @@ function setup(overrides: Partial<ToolContext> = {}) {
     author: "Sam",
     now: () => new Date(AT),
     mayResolve: false,
-    severitiesStated: [],
+    severitiesStated: { kind: "none" },
     mayAssignRole: () => false,
     suspectDecision: () => null,
     statusesStated: [],
@@ -66,7 +66,7 @@ const heldCases: HeldCase[] = [
     basis: "none",
     applied: { severity: "SEV2" },
     refusal: "Nobody has given a severity.",
-    allowed: { severitiesStated: ["SEV2"] },
+    allowed: { severitiesStated: { kind: "level", level: "SEV2" } },
   },
   {
     tool: "set_status",
@@ -164,7 +164,7 @@ describe.each(heldCases)("$tool", ({ tool, run, input, summary, basis, applied, 
 });
 
 const fieldCases = [
-  { tool: "set_severity", run: severity, field: "severity", effective: AT, when: "their message", allowed: { severitiesStated: ["SEV2"] } },
+  { tool: "set_severity", run: severity, field: "severity", effective: AT, when: "their message", allowed: { severitiesStated: { kind: "level", level: "SEV2" } } },
   {
     tool: "set_status",
     run: (tools: Tools) => tools.set_status.execute({ status: "monitoring", at: "2026-12-05T04:02:00-06:00" }, OPTIONS),
