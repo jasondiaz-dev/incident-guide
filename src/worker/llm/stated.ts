@@ -110,11 +110,14 @@ export type SeverityStated =
   | { kind: "none" }
   | { kind: "unclear"; levels: Severity[] };
 
-/** One on-scale mention and what its sentence says about it. */
+/** One severity mention and what its sentence says about it. */
 type LevelMention = {
-  level: Severity;
+  /** The level, or null for one off the scale (SEV0, SEV4, P0), which only takes part in changes. */
+  level: Severity | null;
   /** Negated or held off ("not SEV1", "hold off on SEV1"), or part of a negated change. */
   skipped: boolean;
+  /** Part of a change that a negation or deferral cancelled ("Don't downgrade from SEV1 to SEV2"). */
+  cancelled: boolean;
   /** Replaced by a change: after "from" or "instead of", or before an arrow or "to" and a level. */
   changed: boolean;
   /** After "was", "were" or "used to be". */
@@ -125,10 +128,13 @@ type LevelMention = {
   bareTarget: boolean;
 };
 
-/** A sentence's on-scale mentions, in order. */
+/** Only a list word between two levels: "SEV1 or SEV2", "SEV1/SEV2", "SEV1, SEV2", "a SEV1 and a SEV2". */
+const COORDINATED = /^\s*(?:(?:,\s*)?(?:or|and|nor)\b|,|\/|&)\s*(?:(?:a|an|the)\s+)?$/i;
+
+/** A sentence's severity mentions, on and off the scale, in order. */
 function levelMentionsIn(sentence: { text: string; asks: boolean }, questionsCount: boolean): LevelMention[] {
   const { text } = sentence;
-  const found: { level: Severity; start: number; end: number }[] = [];
+  const found: { level: Severity | null; start: number; end: number }[] = [];
   for (const match of text.matchAll(SEV_MENTION)) {
     const number = NUMBER_WORDS[match[1]!.toLowerCase()] ?? match[1];
     found.push({ level: `SEV${number}` as Severity, start: match.index, end: match.index + match[0].length });
@@ -136,54 +142,79 @@ function levelMentionsIn(sentence: { text: string; asks: boolean }, questionsCou
   for (const match of text.matchAll(P_MENTION)) {
     found.push({ level: `SEV${match[1]}` as Severity, start: match.index, end: match.index + match[0].length });
   }
+  for (const match of [...text.matchAll(OFF_SEV_MENTION), ...text.matchAll(OFF_P_MENTION)]) {
+    found.push({ level: null, start: match.index, end: match.index + match[0].length });
+  }
   found.sort((a, b) => a.start - b.start);
   const hedged = HEDGE.test(text);
   /** Each change's old mention and the mention it changes to. */
   const changes: { old: number; target: number }[] = [];
+  /** Per mention: whether a "to" after it marks it old, and whether "instead of" or "rather than" does. */
+  const toChanges: boolean[] = [];
+  const replaced: boolean[] = [];
   const mentions = found.map(({ level, start, end }, i): LevelMention => {
     const before = text.slice(0, start);
     const after = text.slice(end);
     const clause = clauseBefore(before);
     const verb = CHANGE_VERB.test(clause.replace(GO_AHEAD, " "));
-    // A person's "from" always marks a change, and "to" does after "from" or a change verb in the
-    // clause. In the Guide's reply both count only in a question with a change verb ("Should I move
-    // it from SEV2 to SEV1?"), so a range it writes ("runs from SEV1 to SEV3") isn't a change.
+    // A person's "from" always marks a change, and "to" does when "from" sits right before the old
+    // level or a change verb is in its clause. In the Guide's reply both count only in a question
+    // with a change verb ("Should I move it from SEV2 to SEV1?"), so a range it writes ("runs from
+    // SEV1 to SEV3") isn't a change.
     const fromCounts = questionsCount ? sentence.asks && verb : true;
-    const toCounts = questionsCount ? sentence.asks && verb : verb || /\bfrom\b/i.test(before);
-    const changesToNext = ARROW_AFTER.test(after) || (toCounts && TO_AFTER.test(after));
+    const toCounts = questionsCount ? sentence.asks && verb : verb || FROM_BEFORE.test(before);
+    toChanges[i] = toCounts && TO_AFTER.test(after);
+    replaced[i] = REPLACED_AFTER.test(before);
+    const changesToNext = ARROW_AFTER.test(after) || toChanges[i]!;
     if (changesToNext) changes.push({ old: i, target: i + 1 });
     if (i > 0 && fromCounts && FROM_BETWEEN.test(text.slice(found[i - 1]!.end, start))) {
       changes.push({ old: i, target: i - 1 });
     }
-    // A person's level is the new one only when nothing in its clause negates, holds off or hedges it.
+    // A person's level is the new one only when nothing in its clause negates or holds it off, and
+    // nothing in its sentence hedges it.
     const whole = clause + clauseAfter(after);
     const cue =
       ARROW_BEFORE.test(before) ||
-      (TO_BEFORE.test(before) && (verb || /\bfrom\b/i.test(clause))) ||
+      (TO_BEFORE.test(before) && (verb || (toChanges[i - 1] ?? false))) ||
       NOW_CLAUSE.test(clause);
     return {
       level,
       skipped: negated(text, start) || DEFERRAL.test(lastWords(before, NEGATION_REACH)),
-      changed:
-        REPLACED_AFTER.test(before) || (!hedged && (changesToNext || (fromCounts && FROM_BEFORE.test(before)))),
+      cancelled: false,
+      changed: replaced[i]! || (!hedged && (changesToNext || (fromCounts && FROM_BEFORE.test(before)))),
       was: (questionsCount || !hedged) && WAS_BEFORE.test(before),
-      newCue: !hedged && cue && !NEGATION.test(whole) && !DEFERRAL.test(whole),
-      bareTarget: BARE_TARGET.test(after),
+      newCue: level !== null && !hedged && cue && !NEGATION.test(whole) && !DEFERRAL.test(whole),
+      bareTarget: level !== null && BARE_TARGET.test(after),
     };
   });
-  // A negated or held-off change holds off its target too ("Don't downgrade from SEV1 to SEV2").
+  // "instead of", "rather than" and "was" also mark old the levels listed after theirs ("Rather
+  // than SEV1 or SEV2, let's hold off", "The last two outages were SEV1 and SEV2").
+  for (let i = 1; i < mentions.length; i++) {
+    if (!COORDINATED.test(text.slice(found[i - 1]!.end, found[i]!.start))) continue;
+    if (replaced[i - 1]) replaced[i] = mentions[i]!.changed = true;
+    if (mentions[i - 1]!.was) mentions[i]!.was = true;
+  }
+  const cancel = (old: number, target: number) => {
+    mentions[old]!.cancelled = mentions[target]!.cancelled = true;
+    mentions[target]!.skipped = true;
+  };
+  // A negated or held-off change holds off its target too ("Don't downgrade from SEV1 to SEV2",
+  // "Don't downgrade from P0 to P1").
   for (const [i, mention] of mentions.entries()) {
     if (!mention.skipped) continue;
     const after = text.slice(found[i]!.end);
-    if (mentions[i + 1] && (ARROW_AFTER.test(after) || TO_AFTER.test(after))) mentions[i + 1]!.skipped = true;
+    if (mentions[i + 1] && (ARROW_AFTER.test(after) || TO_AFTER.test(after))) cancel(i, i + 1);
     const between = i > 0 ? text.slice(found[i - 1]!.end, found[i]!.start) : "";
-    if (FROM_BETWEEN.test(between)) mentions[i - 1]!.skipped = true;
+    if (FROM_BETWEEN.test(between)) cancel(i, i - 1);
   }
   // So does a change negated or held off anywhere earlier in its clause ("No need to downgrade from
   // SEV1 to SEV2", "Should I hold off on moving from SEV2 to SEV1?").
   for (const { old, target } of changes) {
     const clause = clauseBefore(text.slice(0, found[old]!.start));
-    if (NEGATION.test(clause) || DEFERRAL.test(clause)) mentions[old]!.skipped = mentions[target]!.skipped = true;
+    if (NEGATION.test(clause) || DEFERRAL.test(clause)) {
+      cancel(old, target);
+      mentions[old]!.skipped = true;
+    }
   }
   return mentions;
 }
@@ -193,34 +224,44 @@ function levelMentionsIn(sentence: { text: string; asks: boolean }, questionsCou
  * and, from a person, ones they only ask about ("Is this a SEV1?"). The Guide's own suggestion is
  * often a question ("Should I set SEV1?"), so its questions count.
  *
- * A change of level records the level it moves to: a mention is old after "from" or "instead of",
- * or before an arrow, or before a "to" with "from" or a change verb in its clause ("downgrade SEV1
- * to SEV2"); in the Guide's reply, "from" and "to" count only in a question with a change verb. A
- * change negated or held off anywhere earlier in its clause records neither level. In a sentence
- * that hedges ("if", "could", "anywhere", "between"...) only "instead of" and "rather than" mark a
- * level old, so a hypothetical or range stays two levels. "Was" always sets a level aside in the
- * Guide's reply. In a person's message it does only beside a level that is the target of an arrow
- * or a change's "to", or whose clause opens with just "now" or "make it" ("it was SEV2, now it's
- * SEV1"), in an unhedged sentence and a clause with no negation or deferral. The levels left are
- * the candidates: none gives `none` (even when old ones were named), one gives `level`, and two, a
- * level off the scale (SEV0, SEV4, P0) or a bare-number shorthand ("sev1 -> 2") give `unclear`.
+ * A change of level records the level it moves to: a mention is old after "from", "instead of" or
+ * "rather than", or before an arrow and a level, or before a "to" and a level when "from" sits
+ * right before it or a change verb is in its clause ("from SEV1 to SEV2", "downgrade SEV1 to
+ * SEV2"); in the Guide's reply, "from" and "to" count only in a question with a change verb.
+ * "Instead of", "rather than" and "was" also cover the levels listed right after theirs ("rather
+ * than SEV1 or SEV2"). A change negated or held off anywhere earlier in its clause records neither
+ * level, and one whose old level is negated or held off records neither either, even when that
+ * level is off the scale ("Don't downgrade from P0 to P1"). In a sentence that hedges ("if",
+ * "could", "anywhere", "between"...) only "instead of" and "rather than" mark a level old, so a
+ * hypothetical or range stays two levels. "Was" always sets a level aside in the Guide's reply. In
+ * a person's message it does only beside a cancelled change, or a level that is the target of an
+ * arrow or a change's "to" or whose clause opens with just "now" or "make it" ("it was SEV2, now
+ * it's SEV1"), with no negation or deferral in that level's clause and no hedge in its sentence.
+ * The levels left are the candidates: none gives `none` (even when old ones were named), one gives
+ * `level`, and two, a level off the scale (SEV0, SEV4, P0) or a bare-number shorthand ("sev1 -> 2")
+ * give `unclear`.
  */
 function levelIn(text: string, { questionsCount }: { questionsCount: boolean }): SeverityStated {
-  const mentions: LevelMention[] = [];
+  const all: LevelMention[] = [];
   let offScale = false;
   for (const sentence of sentences(text)) {
     if (sentence.asks && !questionsCount) continue;
-    mentions.push(...levelMentionsIn(sentence, questionsCount).filter((mention) => !mention.skipped));
+    all.push(...levelMentionsIn(sentence, questionsCount));
     for (const match of [...sentence.text.matchAll(OFF_SEV_MENTION), ...sentence.text.matchAll(OFF_P_MENTION)]) {
       if (!negated(sentence.text, match.index)) offScale = true;
     }
   }
+  const mentions = all.filter((mention) => mention.level !== null && !mention.skipped);
   const levels = (keep: (mention: LevelMention) => boolean) =>
     SEVERITIES.filter((severity) => mentions.some((mention) => mention.level === severity && keep(mention)));
   if (mentions.some((mention) => mention.bareTarget)) return { kind: "unclear", levels: levels(() => true) };
+  // A cancelled change still names a new level, so a "was" beside it is old ("It was SEV2. Don't
+  // bump it from sev2 to sev1.").
+  const changeCancelled = all.some((mention) => mention.cancelled);
   const setAside = (mention: LevelMention) =>
     mention.changed ||
-    (mention.was && (questionsCount || mentions.some((other) => other !== mention && other.newCue)));
+    (mention.was &&
+      (questionsCount || changeCancelled || mentions.some((other) => other !== mention && other.newCue)));
   const candidates = levels((mention) => !setAside(mention));
   if (offScale) return { kind: "unclear", levels: candidates };
   if (candidates.length === 0) return { kind: "none" };

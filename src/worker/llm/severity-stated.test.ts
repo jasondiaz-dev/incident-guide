@@ -217,3 +217,57 @@ describe("severitiesStated: a change verb counts only in its level's clause (#13
     ["sev1 — 2", "", unclear("SEV1")],
   ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
 });
+
+describe("severitiesStated: 'instead of', 'rather than' and 'was' cover a list of levels (#13)", () => {
+  it.each<[string, string]>([
+    ["Rather than SEV1 or SEV2, let's hold off", ""],
+    ["Instead of SEV1 or SEV2, let's not set a severity yet", ""],
+    ["Rather than a SEV1 or a SEV2, this is a drill", ""],
+    ["instead of sev1/sev2 let's hold until we know", ""],
+    ["Instead of SEV1 and SEV2, we skip severity for drills", ""],
+    ["Instead of SEV1 or SEV2, wait for the payments team", ""],
+    ["Instead of SEV1 or SEV2, if it's a drill we skip severity", ""],
+    ["Rather than SEV1 or SEV2, maybe just log it", ""],
+    ["Instead of SEV1 or SEV2 if this is a drill we skip it", ""],
+    ["yes", "Rather than SEV1 or SEV2, should I wait for the payments numbers?"],
+    ["sure", "Instead of SEV1 or SEV2, should I leave severity unset for now?"],
+    ["yes", "The last two outages were SEV1 and SEV2. Are you IC?"],
+    ["yes", "Past incidents here were SEV1 or SEV2. Are you IC?"],
+    ["ok", "INC-4 and INC-9 were SEV2 and SEV3. Who is IC?"],
+  ])("finds no level in %j after %j", (message, reply) => expect(severitiesStated(message, reply)).toEqual(NONE));
+});
+
+describe("severitiesStated: a cancelled change still sets a 'was' level aside (#13)", () => {
+  it.each([
+    "It was SEV2 this morning. Payments aren't going through at all now so bump it from sev2 to sev1.",
+    "It was SEV2 earlier. Customers can't check out on web or mobile so sev2 -> sev1",
+    "Was sev3. Nobody in the EU can log in now so bump sev3 -> sev2",
+    "It was SEV2. Don't bump it from sev2 to sev1.",
+    "It was SEV2 this morning. Checkout isn't loading for anyone so let's go from sev2 to sev1",
+    "It was SEV2 this morning. Payments aren't going through and we need to bump it from sev2 to sev1.",
+  ])("finds no level in %j", (message) => expect(severitiesStated(message, "")).toEqual(NONE));
+});
+
+describe("severitiesStated: a 'to' marks a change only with 'from' right before the old level or a change verb (#13)", () => {
+  it.each<[string, SeverityStated]>([
+    ["From what I can see, it's SEV2 to SEV3", unclear("SEV2", "SEV3")],
+    ["Based on feedback from support, sev2 to sev3", unclear("SEV2", "SEV3")],
+    ["Judging from the dashboards, SEV2 to SEV3", unclear("SEV2", "SEV3")],
+    ["From the graphs, I'd say SEV2 to SEV3", unclear("SEV2", "SEV3")],
+    ["from SEV1 to SEV2", level("SEV2")],
+    ["Lower it to SEV3 from SEV2", level("SEV3")],
+    ["downgrade from SEV1 to SEV2", level("SEV2")],
+  ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
+});
+
+describe("severitiesStated: a negated change from a level off the scale records nothing (#13)", () => {
+  it.each(["Don't downgrade from P0 to P1", "Let's not drop from sev0 to sev1 yet", "We're not going from P0 to P1"])(
+    "finds no level in %j",
+    (message) => expect(severitiesStated(message, "")).toEqual(NONE),
+  );
+
+  it("finds no level in a negated change from SEV4 against a SEV1 record", () => {
+    expect(severitiesStated("Don't drop it from SEV4 to SEV3", "")).toEqual(NONE);
+    expect(statedButUnrecorded({ severity: "SEV1", roles: {} }, "Don't drop it from SEV4 to SEV3", "", "Priya")).toEqual([]);
+  });
+});
