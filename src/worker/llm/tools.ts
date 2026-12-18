@@ -4,6 +4,7 @@ import {
   normalizeService,
   ROLES,
   SEVERITIES,
+  SEVERITY_RUBRIC_LINE,
   SUSPECT_STATUSES,
   type Incident,
   type Role,
@@ -244,7 +245,7 @@ export function recordTools(record: RecordAccess, context: ToolContext) {
 
     set_severity: tool({
       description:
-        "Set the incident severity. SEV1: critical, most customers affected or data at risk. SEV2: major, a key feature broken for many customers. SEV3: minor, limited impact or a workaround exists.",
+        `Set the incident severity to the level a person gave or agreed to. ${SEVERITY_RUBRIC_LINE}.`,
       inputSchema: z.object({ severity: z.enum(SEVERITIES) }),
       execute: async ({ severity }): Promise<ToolResult> => {
         const already = (incident: Incident): ToolResult | null =>

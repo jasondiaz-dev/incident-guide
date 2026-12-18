@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { blankIncident, type Incident, type SuspectedChange } from "../../shared/incident";
+import { blankIncident, SEVERITY_RUBRIC_LINE, type Incident, type SuspectedChange } from "../../shared/incident";
 import type { PendingChange, PendingProposal } from "../../shared/pending";
 import { decidedAfter } from "../../shared/suspects";
 import type { JudgeOutcome } from "./judge";
@@ -438,4 +438,10 @@ it("holds a decision on a ref two listed changes share with the repository in it
   expect(await tools.mark_suspect.execute({ change: suspect.url, status: "confirmed" }, OPTIONS)).toMatchObject({ ok: false, awaiting: { summary } });
   expect(judge).toHaveBeenCalledWith({ tool: "mark_suspect", change: summary });
   expect(record.read().pendingChanges).toMatchObject([{ summary, input: { url: suspect.url, status: "confirmed" } }]);
+});
+
+it("describes set_severity's levels with the one rubric (#13)", () => {
+  expect(setup().tools.set_severity.description).toBe(
+    `Set the incident severity to the level a person gave or agreed to. ${SEVERITY_RUBRIC_LINE}.`,
+  );
 });

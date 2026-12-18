@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { blankIncident, type Incident, type SuspectedChange } from "../../shared/incident";
+import { blankIncident, SEVERITY_RUBRIC_LINE, type Incident, type SuspectedChange } from "../../shared/incident";
 import { chatInstructions, incidentPromptContext } from "./prompt";
 import { extractSlack } from "./slack-extraction";
 import { writeAnalysis } from "./workflow-prompts";
@@ -323,7 +323,7 @@ describe("a resolved incident in the prompt (#78)", () => {
   it("says a resolved incident is over, and asks for a commander or a severity only while it is open", () => {
     const prompt = chatInstructions(blankIncident("inc"), new Date("2026-12-14T10:00:00Z"), "UTC");
     expect(prompt).toContain("While the incident is open and nobody is incident commander");
-    expect(prompt).toContain("While the incident is open and severity isn't set, suggest one so they can confirm it");
+    expect(prompt).toContain("While the incident is open and severity isn't set, help them choose one.");
     expect(prompt).toContain(
       "Once the record's status is resolved, the incident is over: don't call set_status, and don't ask about severity, roles, impact or status updates.",
     );
@@ -331,5 +331,23 @@ describe("a resolved incident in the prompt (#78)", () => {
     expect(prompt).toContain(
       'Reply "Noted." only when the record already has a severity and a commander, confirmed or awaiting confirmation, or the incident is resolved.',
     );
+  });
+});
+
+describe("severity in the prompt (#13)", () => {
+  const prompt = chatInstructions(blankIncident("inc"), new Date("2026-12-17T10:00:00Z"), "UTC");
+  it("gives the levels from the one rubric", () => {
+    expect(SEVERITY_RUBRIC_LINE).toBe(
+      "SEV1: most customers affected or data at risk; SEV2: a key feature broken for many customers; SEV3: limited impact or a workaround exists",
+    );
+    expect(prompt).toContain(`The levels: ${SEVERITY_RUBRIC_LINE}.`);
+    expect(prompt).not.toMatch(/\b(?:critical|major|minor)\b/i);
+  });
+  it("asks what is affected before suggesting a level, and suggests one level only", () => {
+    expect(prompt).toContain("If nobody has said yet what is affected, ask what is affected instead of suggesting a level");
+    expect(prompt).toContain("Suggest one level, never two");
+    expect(prompt).toContain("When someone names two levels, ask which of the two they mean.");
+    expect(prompt).toContain("ask which of SEV1, SEV2 or SEV3 they mean");
+    expect(prompt).not.toMatch(/\bSEV\d\s*(?:to|->|→|=>)\s*SEV\d/i); // no range for the Guide to echo
   });
 });

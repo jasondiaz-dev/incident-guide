@@ -13,6 +13,16 @@ export type Source = (typeof SOURCES)[number];
 export const SEVERITIES = ["SEV1", "SEV2", "SEV3"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
+/** What each severity level means. The chat prompt and set_severity's description quote this one rubric. */
+export const SEVERITY_RUBRIC: Readonly<Record<Severity, string>> = {
+  SEV1: "most customers affected or data at risk",
+  SEV2: "a key feature broken for many customers",
+  SEV3: "limited impact or a workaround exists",
+};
+
+/** The rubric on one line, with no final period: "SEV1: ...; SEV2: ...; SEV3: ...". */
+export const SEVERITY_RUBRIC_LINE: string = SEVERITIES.map((level) => `${level}: ${SEVERITY_RUBRIC[level]}`).join("; ");
+
 export const STATUSES = ["investigating", "identified", "monitoring", "resolved"] as const;
 export type Status = (typeof STATUSES)[number];
 
