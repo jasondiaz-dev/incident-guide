@@ -152,3 +152,68 @@ describe("severitiesStated: a bare-number shorthand is unclear (#13)", () => {
     expect(severitiesStated(message, "")).toEqual(level("SEV2")),
   );
 });
+
+describe("severitiesStated: only a plain agreement that names no level takes the Guide's (#13)", () => {
+  const SUGGESTS_SEV2 = "I'd suggest SEV2 since checkout is down for many customers. Should I set it?";
+  const MOVE_TO_SEV1 = "Should I move it from SEV2 to SEV1?";
+  it.each<[string, string, SeverityStated]>([
+    // R7 wrote none here, from when a bare "wait" deferred SEV1. Under R8 it doesn't, so the
+    // message's own level stands. What matters is that the Guide's SEV2 isn't taken.
+    ["ok wait it's SEV1, not SEV2", SUGGESTS_SEV2, level("SEV1")],
+    ["sure, hold off on sev1", "I'd suggest SEV1 since payments are failing for everyone. Should I set it?", NONE],
+    ["ok don't downgrade from SEV1 to SEV2", SUGGESTS_SEV2, NONE],
+    ["yes if payments fail", MOVE_TO_SEV1, NONE],
+    ["yes, but not yet", MOVE_TO_SEV1, NONE],
+    ["ok wait", MOVE_TO_SEV1, NONE],
+    ["yes", SUGGESTS_SEV2, level("SEV2")],
+    ["yes, fully down", SUGGESTS_SEV2, level("SEV2")],
+  ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
+});
+
+describe("severitiesStated: a bare 'wait' holds nothing off (#13)", () => {
+  it.each([
+    "SEV1 wait SEV2",
+    "SEV1, wait SEV2",
+    "SEV2 — wait — SEV1",
+    "Wait this is SEV2, could become SEV1",
+    "wait sev2, sev1 is too much",
+  ])("%j is unclear", (message) => expect(severitiesStated(message, "")).toEqual(unclear("SEV1", "SEV2")));
+});
+
+describe("severitiesStated: 'was' needs a level clearly given as the new one (#13)", () => {
+  it.each([
+    "It was SEV2 and right now SEV1 is overkill",
+    "It was sev2 all along; even now sev1 feels like overkill",
+    "Sam wants to make it SEV1 but it was SEV2 all along",
+    "Leadership will suggest SEV1. It was SEV2 though",
+    "It was a SEV2. Nothing compared to the SEV1 last week",
+    "It was SEV2, similar to the SEV1 in March",
+    "It was SEV2; nobody needs to escalate to SEV1",
+    "It was SEV2. Leadership wants to make it SEV1",
+  ])("%j is unclear", (message) => expect(severitiesStated(message, "")).toEqual(unclear("SEV1", "SEV2")));
+
+  it.each<[string, string, SeverityStated]>([
+    ["Make it SEV2 instead of SEV1 if that's ok", "", level("SEV2")], // a hedge doesn't cancel "instead of"
+    ["ok", "When checkout went down last month, it was SEV1. Who is running this one?", NONE],
+    ["ok", "If this matches last week's outage, that was SEV1. Who is running this one?", NONE],
+  ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
+});
+
+describe("severitiesStated: a change negated or held off earlier in its clause records nothing (#13)", () => {
+  it.each<[string, string]>([
+    ["No need to downgrade from SEV1 to SEV2", ""],
+    ["I don't think we should go from sev1 to sev2", ""],
+    ["Nobody wants to downgrade from SEV1 to SEV2", ""],
+    ["No reason to go from sev1 to sev2 yet", ""],
+    ["Let's hold off a bit before we downgrade from sev1 to sev2", ""],
+    ["yes", "Should I hold off on moving from SEV2 to SEV1?"],
+    ["yes", "Do you want to hold off on bumping from SEV2 to SEV1?"],
+  ])("finds no level in %j after %j", (message, reply) => expect(severitiesStated(message, reply)).toEqual(NONE));
+});
+
+describe("severitiesStated: a change verb counts only in its level's clause (#13)", () => {
+  it.each<[string, string, SeverityStated]>([
+    ["yes", "Should I go ahead and set a severity from SEV1 to SEV3?", unclear("SEV1", "SEV3")],
+    ["sev1 — 2", "", unclear("SEV1")],
+  ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
+});
