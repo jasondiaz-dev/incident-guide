@@ -88,8 +88,21 @@ const CHANGE_VERB =
 const GO_AHEAD = /\b(?:go(?:es|ing)?|went)\s+ahead\b/gi;
 /** Holding a level off without a negation word ("hold off on SEV1", "wait for payments"). A bare "wait" doesn't. */
 const DEFERRAL = /\b(?:hold(?:ing)? off|too early|wait(?:ing)?\s+(?:on|for|until|till|before|with)|premature)\b/i;
-/** A level, then a bare number: "sev1 -> 2", "sev 1 or 2", "sev 2-3", "sev1 — 2". Never read as a level. */
-const BARE_TARGET = /^\s*(?:-->|->|→|=>|⇒|--|—|to\b|or\b|\/|-|–)\s*(?:[1-3]|one|two|three)\b/i;
+/**
+ * A level, then a bare number: "sev1 -> 2", "sev 1 or 2", "sev 2-3", "sev1 — 2". Never read as a
+ * level. A number that starts a quantity ("SEV1 - 1,200 customers", "SEV2 / 2% errors") isn't one,
+ * and neither is a count after a spaced dash or slash (`COUNT_AFTER`).
+ */
+const BARE_TARGET = /^\s*(?:-->|->|→|=>|⇒|--|—|to\b|or\b|\/|-|–)\s*(?:[1-3]|one|two|three)\b(?![.,]\d|\s*%)/i;
+/**
+ * A spaced dash or slash, then a count, starts a description instead: "SEV1 - 3 regions down",
+ * "SEV2 - 2 of 4 providers", "Sev 2 – 1 customer escalated". The count is followed by "of", a
+ * plural word, or after a 1 any word, but not by a hedge or a word that leaves the level open
+ * ("sev 2 - 3 probably", "sev 1 - 2 now" stay bare numbers). The arrow, "to" and "or" forms always
+ * stay bare numbers ("sev1 -> 2 now", "SEV1 to 2 regions").
+ */
+const COUNT_AFTER =
+  /^\s+(?:--|—|\/|-|–)\s+(?:[1-3]|one|two|three)\s+(?!(?:if|unless|once|when|or|to|now|then|maybe|perhaps|probably|possibly|depending|either|may|might|could)\b)(?:of\b|[a-z]{2,}s\b|(?<=(?:1|one)\s+)[a-z])/i;
 
 /** The last `count` words of `text`'s final clause. */
 function lastWords(text: string, count: number): string {
@@ -231,7 +244,7 @@ function levelMentionsIn(sentence: { text: string; asks: boolean }, questionsCou
       changed: replaced[i]! || (!hedged && (changesToNext || (fromCounts && FROM_BEFORE.test(before)))),
       was: (questionsCount || !hedged) && WAS_BEFORE.test(before),
       newCue: level !== null && !hedged && cue && !NEGATION.test(whole) && !DEFERRAL.test(whole),
-      bareTarget: level !== null && BARE_TARGET.test(after),
+      bareTarget: level !== null && BARE_TARGET.test(after) && !COUNT_AFTER.test(after),
     };
   });
   // "instead of", "rather than" and "was" also mark old the levels listed after theirs ("Rather

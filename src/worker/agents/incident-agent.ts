@@ -477,7 +477,10 @@ export class IncidentAgent extends Agent<Env, Incident> {
     const withMentions = addResponderMentions(this.state, typed);
     if (withMentions !== this.state) this.setState(withMentions);
     const conversation = [...history, message];
-    const lastReply = [...history].reverse().find((past) => past.role === "assistant");
+    const latest = [...history].reverse().find((past) => past.role === "assistant");
+    // A Guide reply in a Slack thread (`queueSlackReply`) is not a question the web chat asked, so a
+    // web "yes" doesn't answer it. Nor does it answer an older web reply from before it.
+    const lastReply = latest?.id.startsWith("slack-guide-") ? undefined : latest;
     const lastReplyText = lastReply?.parts.filter(isTextUIPart).map((part) => part.text).join(" ") ?? "";
     const modelMessages = await convertToModelMessages(conversation.map(withAuthorPrefix)).catch((error: unknown) => {
       this.replying = false;

@@ -5,9 +5,10 @@ import { chat, finishSlackBatch, record, settled, setupSlack, slack } from "./ap
 import { fakeWorkersAI, said, type ModelReply } from "./fake-ai";
 
 /**
- * The design's severity phrases (#13) through the real chat route and Slack. The judge fake always
- * reports SEV1: asked about SEV1 it would apply it, and it refuses any other level. So a change's
- * old level or a level beside one off the scale is recorded only if the rules let it through.
+ * The design's severity phrases (#13) through the real chat route and Slack. The judge fake reports
+ * SEV1 unless a test passes another level: asked about the level it reports it would apply it, and
+ * it refuses any other. So a change's old level or a level beside one off the scale is recorded
+ * only if the rules let it through.
  */
 
 afterEach(() => vi.restoreAllMocks());
@@ -122,5 +123,28 @@ describe("severity phrases in Slack (#13)", () => {
     expect((await record(id)).severity).toBe("SEV1");
     expect(ai.judged).toEqual([]);
     expect(replies()).toEqual([]);
+  });
+});
+
+describe("a Guide reply in a Slack thread is not the web chat's previous reply (#13)", () => {
+  // A mentioned "sev1 -> sev2" extracted as SEV1, then SEV2 records SEV2 and tells the person SEV1
+  // wasn't recorded. A web "ok" after it doesn't answer that notice, so a call for SEV1 goes to the
+  // judge, which here reports SEV2 and refuses SEV1.
+  it("sends a web agreement's call for the notice's level to the judge", async () => {
+    const changes = (["SEV1", "SEV2"] as const).map((severity) => ({ message: 0, operation: { type: "severity", severity } }));
+    const ai = fakeWorkersAI([{ text: JSON.stringify({ changes, replies: [] }) }, setSeverity("SEV1"), { text: "Noted." }], {}, () => said("SEV2"));
+    const add = vi.spyOn(Outbox.prototype, "add");
+    const { id, stub } = await setupSlack();
+    await stub.receiveInbound([slack(1, "sev1 -> sev2", true)]);
+    await finishSlackBatch(stub);
+
+    expect((await record(id)).severity).toBe("SEV2");
+    expect(ai.judged).toEqual([]);
+    expect(add.mock.calls.some(([channel, event]) => channel === "slack" && event.type === "channel_reply" && event.text.includes("set the severity to SEV1"))).toBe(true);
+
+    expect((await chat(id, "ok, Priya is IC", { author: "Sam" })).status).toBe(200);
+
+    expect((await settled(id)).severity).toBe("SEV2");
+    expect(ai.judged).toEqual([severityQuestion("ok, Priya is IC", "SEV2")]);
   });
 });

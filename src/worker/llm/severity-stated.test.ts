@@ -48,6 +48,18 @@ describe("severitiesStated: two levels, or one off the scale, are unclear (#13)"
     ["yes", "I'd move it from SEV2 to SEV1. Should I?", unclear("SEV1", "SEV2")], // a change the Guide states, not asks
   ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
 
+  // A Guide reply that names the current level in another clause and proposes another leaves two
+  // levels, so a "yes" to it records nothing and the Guide asks which. "From SEV1 to SEV2" and
+  // "instead of SEV1" mark the old level; these don't.
+  it.each([
+    "The severity is currently SEV1. Since only search is affected now, should I lower it to SEV2?",
+    "It's SEV1 right now. Want me to downgrade it to SEV2?",
+    "Severity is SEV1; should I lower it to SEV2?",
+    "We're at SEV1. Should I drop it to SEV2 now that checkout is back?",
+    "Should I lower it to SEV2? It is SEV1 at the moment.",
+    "It was set to SEV1 earlier. Should I lower it to SEV2?",
+  ])("a yes to %j is unclear", (reply) => expect(severitiesStated("yes", reply)).toEqual(unclear("SEV1", "SEV2")));
+
   it.each([
     "SEV12 is not a thing, p2p is fine",
     "P95 latency doubled",
@@ -148,11 +160,43 @@ describe("severitiesStated: a bare-number shorthand is unclear (#13)", () => {
     ["sev1/2", unclear("SEV1")],
     ["probably a sev1/2", unclear("SEV1")],
     ["this is a sev 2-3", unclear("SEV2")],
+    // A count after a spaced dash or slash doesn't undo these: the arrow, "to" and "or" forms, an
+    // unspaced dash, and a number followed by nothing, "now" or a hedge stay bare numbers.
+    ["sev1 -> 2 now", unclear("SEV1")],
+    ["sev2-3", unclear("SEV2")],
+    ["sev 2 - 3", unclear("SEV2")],
+    ["sev 1—2", unclear("SEV1")],
+    ["sev1 -- 2", unclear("SEV1")],
+    ["sev 2 / 3", unclear("SEV2")],
+    ["SEV1 to 2 regions", unclear("SEV1")],
+    ["sev 1 - 2 now", unclear("SEV1")],
+    ["sev 2 - 3 probably", unclear("SEV2")],
+    ["sev 2 - 3 unless payments fail", unclear("SEV2")],
+    ["sev 2 - 3 depending on impact", unclear("SEV2")],
+    ["sev 2 - 3 for now", unclear("SEV2")],
   ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
 
   it.each(["sev-2", "it's a sev 2"])("reads %j as one level", (message) =>
     expect(severitiesStated(message, "")).toEqual(level("SEV2")),
   );
+});
+
+describe("severitiesStated: a count after a level describes it, and isn't a bare number (#13)", () => {
+  it.each<[string, string, SeverityStated]>([
+    ["SEV1 - 1,200 customers can't check out", "", level("SEV1")],
+    ["SEV2 - 3 regions down", "", level("SEV2")],
+    ["SEV 2 - 2 of 4 payment providers failing", "", level("SEV2")],
+    ["Sev 2 – 1 customer escalated", "", level("SEV2")],
+    ["SEV1 / 3 regions", "", level("SEV1")],
+    ["SEV2 / 2% errors", "", level("SEV2")],
+    ["P1 - 3 regions down", "", level("SEV1")],
+    ["SEV1 — 2 of our 3 regions are down", "", level("SEV1")],
+    ["yes", "I'd suggest SEV1 - 3 of your regions are failing. Confirm?", level("SEV1")],
+    ["yes", "I'd suggest SEV1 — 3 of your regions are failing. Confirm?", level("SEV1")],
+    // Still unclear: the decimal point ends the sentence before the "%", and a fraction reads as a bare number.
+    ["SEV2 - 2.5% error rate", "", unclear("SEV2")],
+    ["SEV2 - 2/3 of requests", "", unclear("SEV2")],
+  ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
 });
 
 describe("severitiesStated: only a plain agreement that names no level takes the Guide's (#13)", () => {
