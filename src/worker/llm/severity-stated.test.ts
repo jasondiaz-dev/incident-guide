@@ -428,3 +428,54 @@ describe("severitiesNamed: every level the rules read, kept or set aside (#13)",
     ["Checkout is down for everyone", "", []],
   ])("%j after %j", (message, reply, want) => expect(severitiesNamed(message, reply)).toEqual(want));
 });
+
+describe("severitiesStated: a 'when' or 'once' that only times the request isn't a hedge (#13)", () => {
+  it.each<[string, SeverityStated]>([
+    ["Downgrade from SEV1 to SEV2 when you get a chance", level("SEV2")],
+    ["sev1 -> sev2 once you can", level("SEV2")],
+    ["Please move it from SEV1 to SEV2 when you can", level("SEV2")],
+    // A conditional or future change, a guess or a range is still two levels.
+    ["We'll downgrade from SEV1 to SEV2 once payments recover", unclear("SEV1", "SEV2")],
+    ["If checkout recovers, move it from SEV1 to SEV2", unclear("SEV1", "SEV2")],
+    ["We might move from SEV2 to SEV1", unclear("SEV1", "SEV2")],
+    ["SEV1 to SEV2 if payments fail", unclear("SEV1", "SEV2")],
+    ["could be anywhere between SEV1 and SEV2", unclear("SEV1", "SEV2")],
+    ["Once the update is posted, move it from SEV1 to SEV2", unclear("SEV1", "SEV2")], // waits on an event
+  ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
+});
+
+describe("severitiesStated: a clock time or a count of people after a level's dash describes it (#13)", () => {
+  it.each<[string, SeverityStated]>([
+    ["SEV1 - 3:05 onset", level("SEV1")],
+    ["SEV2 - 2 pm start", level("SEV2")],
+    ["SEV2 - 2pm start", level("SEV2")],
+    ["SEV2 - 3 people paged", level("SEV2")],
+    ["SEV1 - 1 person on call", level("SEV1")],
+    ["SEV2 / 2:30 start", level("SEV2")],
+    ["sev 2 - 3", unclear("SEV2")],
+    ["sev 2 - 3 seems right", unclear("SEV2")],
+    ["sev 2 - 1 please", unclear("SEV2")],
+    ["sev 2 - 3 probably", unclear("SEV2")],
+    ["sev 1 or 2", unclear("SEV1")],
+    ["sev1 -> 2", unclear("SEV1")],
+    ["sev1 -> 2 now", unclear("SEV1")],
+    ["SEV1 to 2 regions", unclear("SEV1")],
+  ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
+});
+
+describe("severitiesStated: a past or rejected level off the scale doesn't block a clear level (#13)", () => {
+  it.each<[string, SeverityStated]>([
+    ["Last year's outage was a P0. This one is SEV2.", level("SEV2")],
+    ["Last year's outage was a SEV1. This one is SEV2.", level("SEV2")],
+    ["make it SEV2 instead of SEV0", level("SEV2")],
+    ["SEV0", unclear()],
+    ["SEV4", unclear()],
+    ["P0", unclear()],
+    ["SEV1 or SEV0", unclear("SEV1")],
+    ["sev1 -> sev0", unclear("SEV1")], // a change to a level off the scale
+    ["It was SEV0 all along, SEV1 was an overreaction", unclear("SEV1")], // no level is marked as the new one
+    // A change's old level off the scale still counts, as "Downgrade from P0 to P1" above pins.
+    ["downgrade from SEV0 to SEV1", unclear("SEV1")],
+    ["Don't downgrade from P0 to P1", NONE],
+  ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
+});

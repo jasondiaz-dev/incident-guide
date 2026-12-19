@@ -76,11 +76,17 @@ const FROM_BETWEEN = /^\s*from\s*(?:(?:a|an|the)\s+)?$/i;
 /** A level marked as the new one: the target of an arrow, or of a "to" that marks a change. */
 const ARROW_BEFORE = /(?:-->|->|→|=>|⇒)\s*(?:(?:a|an|the)\s+)?$/;
 const TO_BEFORE = /\bto\s*(?:(?:a|an|the)\s+)?$/i;
-/** Or a clause that says only that the level is now current: "now it's SEV1", "and make it SEV1". */
-const NOW_CLAUSE = /^\s*(?:(?:and|so)\s+)?(?:now|now it'?s|it'?s now|make it|let'?s make it)\s*(?:(?:a|an|the)\s+)?$/i;
+/** Or a clause that says only that the level is now current: "now it's SEV1", "and make it SEV1", "this one is SEV2". */
+const NOW_CLAUSE = /^\s*(?:(?:and|so)\s+)?(?:now|now it'?s|it'?s now|make it|let'?s make it|this one(?:'s|\s+is))\s*(?:(?:a|an|the)\s+)?$/i;
 /** A hypothetical, a guess or a range: no level in such a sentence is read as old (#13). */
 const HEDGE =
   /\b(?:if|unless|once|when|may|might|could|maybe|perhaps|probably|possibly|anywhere|somewhere|range|between|depending|either)\b/i;
+/**
+ * A "when" or "once" that only says when to do it: "when you get a chance", "once you can", "when
+ * possible". It isn't a hedge, so "Downgrade from SEV1 to SEV2 when you can" records SEV2.
+ */
+const DOER_TIMING =
+  /\b(?:when|whenever|once)\s+(?:(?:(?:you|u)\s+(?:get|have)|you've\s+got)\s+(?:a\s+)?(?:chance|sec(?:ond)?|min(?:ute)?|moment)\b|(?:you|u)\s+can\b(?!'t|\s+not\b)|(?:you're|you\s+are|u\s+r)\s+(?:ready|free|able)\b|(?:possible|convenient|ready)\b)/gi;
 /** Makes "SEV1 to SEV2" a change of level rather than a range ("I'd say SEV2 to SEV3"). */
 const CHANGE_VERB =
   /\b(?:mov(?:e|es|ed|ing)|chang(?:e|es|ed|ing)|lower(?:s|ed|ing)?|rais(?:e|es|ed|ing)|bump(?:s|ed|ing)?|downgrad(?:e|es|ed|ing)|upgrad(?:e|es|ed|ing)|drop(?:s|ped|ping)?|(?:de-?)?escalat(?:e|es|ed|ing)|reduc(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|go(?:es|ing)?|went|tak(?:e|es|en|ing)|took|switch(?:es|ed|ing)?)\b/i;
@@ -91,19 +97,23 @@ const DEFERRAL = /\b(?:hold(?:ing)? off|too early|wait(?:ing)?\s+(?:on|for|until
 /**
  * A level, then a bare number: "sev1 -> 2", "sev 1 or 2", "sev 2-3", "sev1 — 2". Never read as a
  * level. A number that starts a quantity ("SEV1 - 1,200 customers", "SEV2 / 2% errors") isn't one,
- * and neither is a count after a spaced dash or slash (`COUNT_AFTER`).
+ * and neither is a count or a clock time after a spaced dash or slash (`COUNT_AFTER`).
  */
 const BARE_TARGET = /^\s*(?:-->|->|→|=>|⇒|--|—|to\b|or\b|\/|-|–)\s*(?:[1-3]|one|two|three)\b(?![.,]\d|\s*%)/i;
 /**
- * A spaced dash or slash, then a count, starts a description instead: "SEV1 - 3 regions down",
- * "SEV2 - 2 of 4 providers", "Sev 2 – 1 customer escalated". The count is followed by "of" or a
- * counted thing from a closed list (regions, customers, services, hours…), never a verb or filler
- * word ("sev 2 - 3 seems right", "sev 2 - 1 please", "sev 2 - 3 probably" stay bare numbers). The
- * arrow, "to" and "or" forms always stay bare numbers ("sev1 -> 2 now", "SEV1 to 2 regions").
+ * A spaced dash or slash, then a count or a clock time, starts a description instead: "SEV1 - 3
+ * regions down", "SEV2 - 2 of 4 providers", "Sev 2 – 1 customer escalated", "SEV2 - 3 people
+ * paged", "SEV1 - 3:05 onset", "SEV2 - 2 pm start". The count is followed by "of" or a counted
+ * thing from a closed list (regions, customers, people, hours…), never a verb or filler word ("sev
+ * 2 - 3 seems right", "sev 2 - 1 please", "sev 2 - 3 probably" stay bare numbers). The arrow, "to"
+ * and "or" forms always stay bare numbers ("sev1 -> 2 now", "SEV1 to 2 regions").
  */
 const COUNT_NOUN =
-  String.raw`(?:region|zone|az|dc|datacent(?:er|re)|customer|user|client|account|tenant|merchant|seller|partner|provider|vendor|bank|service|host|node|pod|server|machine|vm|instance|cluster|site|store|market|team|app|api|endpoint|database|db|shard|replica|queue|job|worker|broker|gateway|min(?:ute)?|hour|hr|day|week|sec(?:ond)?|ms|error|failure|outage|incident|ticket|complaint|payment|transaction|txn|request|feature|product|system|component|device|browser|platform|location|office|environment|env)(?:s|es)?|(?:countr|cit)(?:y|ies)`;
-const COUNT_AFTER = new RegExp(String.raw`^\s+(?:--|—|\/|-|–)\s+(?:[1-3]|one|two|three)\s+(?:of|${COUNT_NOUN})\b`, "i");
+  String.raw`(?:person|people|engineer|responder|folk|region|zone|az|dc|datacent(?:er|re)|customer|user|client|account|tenant|merchant|seller|partner|provider|vendor|bank|service|host|node|pod|server|machine|vm|instance|cluster|site|store|market|team|app|api|endpoint|database|db|shard|replica|queue|job|worker|broker|gateway|min(?:ute)?|hour|hr|day|week|sec(?:ond)?|ms|error|failure|outage|incident|ticket|complaint|payment|transaction|txn|request|feature|product|system|component|device|browser|platform|location|office|environment|env)(?:s|es)?|(?:countr|cit)(?:y|ies)`;
+const COUNT_AFTER = new RegExp(
+  String.raw`^\s+(?:--|—|\/|-|–)\s+(?:(?:[1-3]|one|two|three)\s+(?:of|${COUNT_NOUN})\b|[1-3](?::[0-5]\d|\s*[ap]m\b(?!\s+i\b)))`,
+  "i",
+);
 
 /** The last `count` words of `text`'s final clause. */
 function lastWords(text: string, count: number): string {
@@ -206,7 +216,7 @@ function levelMentionsIn(sentence: { text: string; asks: boolean }, questionsCou
     found.push({ level: null, start: match.index, end: match.index + match[0].length });
   }
   found.sort((a, b) => a.start - b.start);
-  const hedged = HEDGE.test(text);
+  const hedged = HEDGE.test(text.replace(DOER_TIMING, " "));
   /** Each change's old mention and the mention it changes to. */
   const changes: { old: number; target: number }[] = [];
   /** Per mention: whether a "to" after it marks it old, and whether "instead of" or "rather than" does. */
@@ -330,11 +340,13 @@ function mentionScan(text: string, questionsCount: boolean) {
  * levels, and "Past incidents were SEV2, rather than SEV1, or SEV3" sets all three aside in the
  * Guide's reply. A change negated or held off anywhere earlier in its clause records neither
  * level, and one whose old level is negated or held off records neither either, even when that
- * level is off the scale ("Don't downgrade from P0 to P1"). In a sentence that hedges ("if", "could", "anywhere", "between"...) only "instead of"
- * and "rather than" mark a level old, so a hypothetical or range stays two levels. "Was" always
+ * level is off the scale ("Don't downgrade from P0 to P1"). In a sentence that hedges ("if",
+ * "could", "anywhere", "between"...) only "instead of" and "rather than" mark a level old, so a
+ * hypothetical or range stays two levels; a "when" or "once" that only times the request ("when
+ * you get a chance", "once you can") isn't a hedge. "Was" always
  * sets a level aside in the Guide's reply. In a person's message it does only beside a cancelled
  * change, or a level that is the target of an arrow or a change's "to" or whose clause opens with
- * just "now" or "make it" ("it was SEV2, now it's SEV1"), with no negation or deferral in that
+ * just "now", "make it" or "this one is" ("it was SEV2, now it's SEV1"), with no negation or deferral in that
  * level's clause and no hedge in its sentence.
  * A negated or held-off "SEV1 to SEV3" counts as a cancelled change even when it is a range, in
  * the "to", arrow and "from" forms ("Not SEV1 to SEV3", "Not SEV1 -> SEV3"); "Not between SEV1 and
@@ -344,17 +356,15 @@ function mentionScan(text: string, questionsCount: boolean) {
  * SEV3." gives none, while "It was SEV2 earlier. Rather than SEV2, SEV1 now" leaves SEV1 and SEV2.
  * The levels left are the candidates: none gives `none` (even when old ones were named), one gives
  * `level`, and two, a level off the scale (SEV0, SEV4, P0) or a bare-number shorthand ("sev1 -> 2")
- * give `unclear`.
+ * give `unclear`. A level off the scale counts only as a candidate would: not when negated or held
+ * off, rejected ("SEV2 instead of SEV0") or a "was" level set aside as above ("Last year's outage
+ * was a P0. This one is SEV2."). As a change's old level it still counts ("Downgrade from P0 to P1").
  */
 function levelIn(text: string, { questionsCount }: { questionsCount: boolean }): SeverityStated {
   const all: LevelMention[] = [];
-  let offScale = false;
   for (const { sentence, mentions } of mentionScan(text, questionsCount)) {
     if (sentence.asks && !questionsCount) continue;
     all.push(...mentions);
-    for (const match of [...sentence.text.matchAll(OFF_SEV_MENTION), ...sentence.text.matchAll(OFF_P_MENTION)]) {
-      if (!negated(sentence.text, match.index)) offScale = true;
-    }
   }
   const mentions = all.filter((mention) => mention.level !== null && !mention.skipped);
   const levels = (keep: (mention: LevelMention) => boolean) =>
@@ -368,11 +378,17 @@ function levelIn(text: string, { questionsCount }: { questionsCount: boolean }):
   // another level left ("... Rather than SEV2, SEV1 now") the "was" stays, and the two are unclear.
   const onlyRejected =
     all.some((mention) => mention.rejected) && mentions.every((mention) => mention.changed || mention.was);
-  const setAside = (mention: LevelMention) =>
-    mention.changed ||
-    (mention.was &&
-      (questionsCount || changeCancelled || onlyRejected || mentions.some((other) => other !== mention && other.newCue)));
+  const pastLevel = (mention: LevelMention) =>
+    mention.was &&
+    (questionsCount || changeCancelled || onlyRejected || mentions.some((other) => other !== mention && other.newCue));
+  const setAside = (mention: LevelMention) => mention.changed || pastLevel(mention);
   const candidates = levels((mention) => !setAside(mention));
+  // A level off the scale makes the result unclear unless it is negated or held off, rejected
+  // ("SEV2 instead of SEV0") or a past level set aside as above ("Last year's was a P0. This one
+  // is SEV2."). As a change's old level it still counts ("Downgrade from P0 to P1").
+  const offScale = all.some(
+    (mention) => mention.level === null && !mention.skipped && !mention.rejected && !pastLevel(mention),
+  );
   if (offScale) return { kind: "unclear", levels: candidates };
   if (candidates.length === 0) return { kind: "none" };
   if (candidates.length === 1) return { kind: "level", level: candidates[0]! };

@@ -347,7 +347,9 @@ describe("severity in the prompt (#13)", () => {
   it("asks what is affected before suggesting a level, and suggests one level only", () => {
     expect(prompt).toContain("If nobody has said yet what is affected, ask what is affected instead of suggesting a level");
     expect(prompt).toContain("Suggest one level, never two");
-    expect(prompt).toContain("When someone names two levels, ask which of the two they mean.");
+    expect(prompt).toContain("A change from one level to another records the level it moves to.");
+    expect(prompt).toContain("When someone leaves two levels open, ask which of the two they mean.");
+    expect(prompt).not.toContain("When someone names two levels");
     expect(prompt).toContain("ask which of SEV1, SEV2 or SEV3 they mean");
     expect(prompt).not.toMatch(/\bSEV\d\s*(?:to|->|→|=>)\s*SEV\d/i); // no range for the Guide to echo
   });
