@@ -290,6 +290,11 @@ function levelMentionsIn(sentence: { text: string; asks: boolean }, questionsCou
   return mentions;
 }
 
+/** Each sentence of the text with its severity mentions, a person's questions included. */
+function mentionScan(text: string, questionsCount: boolean) {
+  return sentences(text).map((sentence) => ({ sentence, mentions: levelMentionsIn(sentence, questionsCount) }));
+}
+
 /**
  * The level the text gives, leaving out negated or held-off ones ("not a SEV1", "hold off on SEV1")
  * and, from a person, ones they only ask about ("Is this a SEV1?"). The Guide's own suggestion is
@@ -328,9 +333,9 @@ function levelMentionsIn(sentence: { text: string; asks: boolean }, questionsCou
 function levelIn(text: string, { questionsCount }: { questionsCount: boolean }): SeverityStated {
   const all: LevelMention[] = [];
   let offScale = false;
-  for (const sentence of sentences(text)) {
+  for (const { sentence, mentions } of mentionScan(text, questionsCount)) {
     if (sentence.asks && !questionsCount) continue;
-    all.push(...levelMentionsIn(sentence, questionsCount));
+    all.push(...mentions);
     for (const match of [...sentence.text.matchAll(OFF_SEV_MENTION), ...sentence.text.matchAll(OFF_P_MENTION)]) {
       if (!negated(sentence.text, match.index)) offScale = true;
     }
@@ -372,12 +377,31 @@ const AGREES =
  * asks which is meant. The rules are on `levelIn`.
  */
 export function severitiesStated(message: string, previousGuideReply: string): SeverityStated {
-  const stated = levelIn(message, { questionsCount: false });
+  return takesGuideLevel(message)
+    ? levelIn(previousGuideReply, { questionsCount: true })
+    : levelIn(message, { questionsCount: false });
+}
+
+/**
+ * Every level on the scale that `severitiesStated` reads on its way to its result, in `SEVERITIES`
+ * order: the level it keeps, and the ones it sets aside (a change's old level, a rejected, negated
+ * or "was" level, and one the person only asks about). It reads the same text: the message, and
+ * the Guide's reply only when the message takes the Guide's level. `set_severity` refuses a call
+ * for a named level other than the stated one without asking the judge (#13), while a level never
+ * named still goes to the judge.
+ */
+export function severitiesNamed(message: string, previousGuideReply: string): Severity[] {
+  const scans = [mentionScan(message, false)];
+  if (takesGuideLevel(message)) scans.push(mentionScan(previousGuideReply, true));
+  const named = new Set(scans.flat().flatMap(({ mentions }) => mentions.map(({ level }) => level)));
+  return SEVERITIES.filter((severity) => named.has(severity));
+}
+
+/** A message that names no level of its own and only agrees takes the level the Guide gave. */
+function takesGuideLevel(message: string): boolean {
   const text = plain(message);
-  if (namesLevel(text)) return stated;
-  const plainAgreement =
-    agrees(message) && !CONDITION.test(text) && !MOVE_LATER.test(text) && !/\b(?:wait|hold(?:ing)? off)\b/i.test(text);
-  return plainAgreement ? levelIn(previousGuideReply, { questionsCount: true }) : stated;
+  if (namesLevel(text)) return false;
+  return agrees(message) && !CONDITION.test(text) && !MOVE_LATER.test(text) && !/\b(?:wait|hold(?:ing)? off)\b/i.test(text);
 }
 
 const ROLE_WORDS: Record<Role, RegExp> = {

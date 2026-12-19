@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { blankIncident, SEVERITY_RUBRIC_LINE, type Incident, type SuspectedChange } from "../../shared/incident";
 import { chatInstructions, incidentPromptContext } from "./prompt";
 import { extractSlack } from "./slack-extraction";
+import { TOOL_TEXT } from "./tool-text";
 import { writeAnalysis } from "./workflow-prompts";
 
 /** What the web chat and the Slack extraction are told about the record's key and links (#62). */
@@ -349,5 +350,11 @@ describe("severity in the prompt (#13)", () => {
     expect(prompt).toContain("When someone names two levels, ask which of the two they mean.");
     expect(prompt).toContain("ask which of SEV1, SEV2 or SEV3 they mean");
     expect(prompt).not.toMatch(/\bSEV\d\s*(?:to|->|→|=>)\s*SEV\d/i); // no range for the Guide to echo
+  });
+  it("gives set_severity's refusals the same rule as the prompt", () => {
+    expect(TOOL_TEXT.set_severity.noneGiven).toContain("ask what is affected instead of suggesting a level");
+    expect(TOOL_TEXT.set_severity.offScale).toContain("ask which of SEV1, SEV2 or SEV3 they mean");
+    expect(TOOL_TEXT.set_severity.twoLevels).toContain("ask whether they mean {levels}");
+    for (const text of Object.values(TOOL_TEXT.set_severity)) expect(text).not.toMatch(/\bSEV\d\s*(?:to|->|→|=>)\s*SEV\d/i);
   });
 });

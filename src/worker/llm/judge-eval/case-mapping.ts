@@ -123,6 +123,7 @@ export function mapGateCall(call: GateCall, suspectLists?: Map<string, readonly 
         { text: message, owner: null }, { message, previousReply, context, expected: call.result }, call.test)];
     }
     case "statedButUnrecorded":
+    case "severitiesNamed":
     case "impactStated":
     case "clockTimeStated":
       return [];

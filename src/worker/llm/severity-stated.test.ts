@@ -1,8 +1,10 @@
 // Severity phrasings added by #13. They live here, not in stated.test.ts, because `npm run
-// judge:cases` builds the judge eval from that file's calls, and these phrasings never reach the judge.
+// judge:cases` builds the judge eval from that file's calls, and adding these mustn't change its
+// cases. The judge never decides their levels: an unclear result and a level the message names
+// are refused without it, and only a level the message never names can still reach it.
 import { describe, expect, it } from "vitest";
 import type { Severity } from "../../shared/incident";
-import { severitiesStated, statedButUnrecorded, type SeverityStated } from "./stated";
+import { severitiesNamed, severitiesStated, statedButUnrecorded, type SeverityStated } from "./stated";
 
 const level = (severity: Severity): SeverityStated => ({ kind: "level", level: severity });
 const unclear = (...levels: Severity[]): SeverityStated => ({ kind: "unclear", levels });
@@ -352,4 +354,18 @@ describe("severitiesStated: a rejected level sets a 'was' level aside when no ot
     ["It was SEV2 earlier. SEV1 rather than SEV2.", unclear("SEV1", "SEV2")],
     ["It was SEV2. Rather than SEV1, SEV3.", unclear("SEV2", "SEV3")],
   ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
+});
+
+describe("severitiesNamed: every level the rules read, kept or set aside (#13)", () => {
+  it.each<[string, string, Severity[]]>([
+    ["downgrade from SEV1 to SEV2", "", ["SEV1", "SEV2"]],
+    ["bump it to SEV1, it was SEV2", "", ["SEV1", "SEV2"]],
+    ["P2 rather than P1", "", ["SEV1", "SEV2"]],
+    ["SEV3, not SEV1. Is it SEV2?", "", ["SEV1", "SEV2", "SEV3"]], // negated and asked levels too
+    ["SEV0, or SEV2 at most", "", ["SEV2"]], // only levels on the scale
+    ["yes", "Should I move it from SEV2 to SEV1?", ["SEV1", "SEV2"]], // the Guide's reply, which the "yes" takes
+    ["yes, it's like the SEV1 last week", "I'd suggest SEV2. Should I set it?", ["SEV1"]], // a level of its own: the reply isn't read
+    ["yes if payments fail", "Should I move it from SEV2 to SEV1?", []], // a conditional "yes" takes nothing from the reply
+    ["Checkout is down for everyone", "", []],
+  ])("%j after %j", (message, reply, want) => expect(severitiesNamed(message, reply)).toEqual(want));
 });

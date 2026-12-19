@@ -89,6 +89,7 @@ import {
   clockTimeStated,
   impactStated,
   roleStated,
+  severitiesNamed,
   severitiesStated,
   statedButUnrecorded,
   statusesStated,
@@ -496,6 +497,7 @@ export class IncidentAgent extends Agent<Env, Incident> {
         fieldChangedAfter: (field, at) => !this.newerThanReports(field, at),
         mayResolve: userAskedToResolve(typed, lastReplyText),
         severitiesStated: severitiesStated(typed, lastReplyText),
+        severitiesNamed: severitiesNamed(typed, lastReplyText),
         mayAssignRole: (role, person) => roleStated(role, person, typed, lastReplyText, name),
         suspectDecision: (change) => suspectDecisionStated(typed, lastReplyText, change, this.state.suspectedChanges),
         decidedSince: (change) => decidedAfter(change, messageAt.toISOString()),
@@ -723,6 +725,7 @@ export class IncidentAgent extends Agent<Env, Incident> {
         now: () => (Number.isFinite(at.getTime()) ? at : new Date()),
         mayResolve: true,
         severitiesStated: entry.tool === "set_severity" ? { kind: "level", level: entry.input.severity } : { kind: "none" },
+        severitiesNamed: entry.tool === "set_severity" ? [entry.input.severity] : [],
         mayAssignRole: () => false,
         suspectDecision: () => (entry.tool === "mark_suspect" ? entry.input.status : null),
         // A hold from before the judge rechecked decisions may already have the newer status as its basis.
@@ -1809,6 +1812,7 @@ export class IncidentAgent extends Agent<Env, Incident> {
       now: () => (Number.isFinite(at.getTime()) ? at : new Date()),
       mayResolve,
       severitiesStated: severitiesStated(message.text, ""),
+      severitiesNamed: severitiesNamed(message.text, ""),
       mayAssignRole: (role, person) => roleStated(role, person, message.text, "", message.author),
       suspectDecision,
       decidedSince: (change) => decidedAfter(change, message.at),
@@ -1903,6 +1907,13 @@ export class IncidentAgent extends Agent<Env, Incident> {
         let outcome: JudgeOutcome = "apply";
         const stated = severitiesStated(message.text, "");
         if (!(stated.kind === "level" && stated.level === severity)) {
+          // An unclear message, or a level it names that the rules set aside (a change's old
+          // level), ends here with no judge, as in set_severity (#13). A person who mentioned the
+          // Guide still hears that it wasn't recorded.
+          if (stated.kind === "unclear" || (stated.kind === "level" && severitiesNamed(message.text, "").includes(severity))) {
+            if (this.state.severity !== severity) heard.asked.add(pendingSummary({ tool: "set_severity", input: { severity } }));
+            break;
+          }
           if (this.state.severity === severity) break;
           outcome = await heard.judge({ tool: "set_severity", change: pendingSummary({ tool: "set_severity", input: { severity } }) });
           if (outcome === "ask") break;
