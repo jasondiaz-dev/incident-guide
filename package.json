@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Incident Guide: an AI teammate for incident response, built on Cloudflare Workers AI, Agents and Workflows.",
+  "description": "Incident Guide: an AI teammate for whoever is running an outage.",
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",

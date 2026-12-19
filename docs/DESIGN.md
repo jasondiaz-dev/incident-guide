@@ -794,8 +794,7 @@ The demo runs against a dedicated Slack workspace, a Jira Cloud site with an INC
 Visitors can't join that Slack, Jira or Cloudflare account, so:
 
 - the web activity feed mirrors Slack and Jira (each entry badged with its source), and the Guide's metric findings state the numbers rather than only linking to a dashboard,
-- the README includes a short screen recording of Slack, Jira, the Cloudflare dashboard and the web app side by side,
-- when a channel isn't configured, a simulated adapter stands in: outbound messages appear in the activity feed, and the "Start sample incident" button injects scripted Slack and Jira events and recorded Cloudflare query results through the same paths the real integrations use.
+- when a channel isn't configured, a simulated stand-in takes its place: outbound messages appear in the activity feed, and simulated GitHub and Cloudflare data go through the same parsers the real integrations use, labelled as simulated wherever they show.
 
 **Slack and Jira, as set up (#18).** [demo-setup.md](demo-setup.md) has the steps, and [slack-app-manifest.yaml](slack-app-manifest.yaml) creates the Slack app with its scopes and Events API subscription in one paste. The choices behind them:
 
@@ -828,7 +827,7 @@ Visitors can't join that Slack, Jira or Cloudflare account, so:
 
 ## Scope
 
-**Out of scope for now**, noted as roadmap: voice input (a stretch goal, built only if time allows), the email channel, PagerDuty and monitoring alerts as inputs, opening an incident from Slack with a `/incident` command, sign-in (a workspace is an unguessable id kept in the browser), a settings UI for channel configuration (the demo workspace is configured with Wrangler secrets, the service-to-repository and service-to-Worker maps included), and commenting on a confirmed-cause PR in GitHub (it would need write access, and the Guide's GitHub token is read-only).
+**Out of scope for now**, noted as roadmap: voice input (a stretch goal), the email channel, PagerDuty and monitoring alerts as inputs, opening an incident from Slack with a `/incident` command, sign-in (a workspace is an unguessable id kept in the browser), a settings UI for channel configuration (the demo workspace is configured with Wrangler secrets, the service-to-repository and service-to-Worker maps included), and commenting on a confirmed-cause PR in GitHub (it would need write access, and the Guide's GitHub token is read-only).
 
 **Guardrails for a public demo:** rate limits on model use, a size cap on messages, read-only GitHub and Cloudflare tokens, and a "delete workspace" button that clears both agents' data.
 

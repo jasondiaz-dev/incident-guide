@@ -14,7 +14,7 @@ node_modules/
 dist/
 .output/
 
-# Claude Code per-user settings (shared settings live in .claude/settings.json)
+# Claude Code per-user settings
 .claude/settings.local.json
 
 # OS / editor
