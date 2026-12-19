@@ -10,6 +10,7 @@
 // What each value is and where it comes from: docs/demo-setup.md.
 
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { resolve as resolvePath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -189,10 +190,70 @@ async function askCloudflare(prompter) {
   }
 }
 
-// Uploads the secrets in one request (one new version of the Worker), piping them to Wrangler.
-export function uploadSecrets(secrets, wrangler = WRANGLER) {
+// Removes // and /* */ comments from JSONC text, leaving anything inside a string alone.
+export function stripJsonComments(text) {
+  let result = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      result += text.slice(i, j + 1);
+      i = j;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      result += "\n";
+    } else if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end === -1 ? text.length : end + 1;
+    } else result += c;
+  }
+  return result;
+}
+
+// The Worker's name, from the text of wrangler.jsonc ("" if it has none).
+export function workerNameFrom(text) {
+  try {
+    const name = JSON.parse(stripJsonComments(text).replace(/,(\s*[}\]])/g, "$1")).name;
+    return typeof name === "string" ? name : "";
+  } catch {
+    return "";
+  }
+}
+
+// Says what is wrong when a workers.dev address (<label>.<subdomain>.workers.dev) names a Worker
+// other than the checkout's. Other hosts (a custom domain, a tunnel) can't be checked: "".
+export function urlWorkerProblem(url, worker) {
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+  const parts = host.replace(/\.$/, "").split(".");
+  if (parts.length !== 4 || parts.slice(2).join(".") !== "workers.dev" || parts[0] === worker.toLowerCase()) return "";
+  return "This checkout's wrangler.jsonc names the Worker " + worker + ", but " + url + " is the Worker " + parts[0] + ". If this checkout is out of date, use one of the latest main; otherwise give the URL of " + worker + ".";
+}
+
+// What is wrong with the address itself ("" when it is an http or https URL).
+export function urlProblem(url) {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:" ? "" : `${url} isn't an http or https address`;
+  } catch {
+    return `${url} isn't a valid address`;
+  }
+}
+
+// The arguments for `wrangler secret bulk`, aimed at one Worker by name.
+export function bulkArgs(worker) {
+  return ["secret", "bulk", "--name", worker];
+}
+
+// Uploads the secrets in one request (one new version of the named Worker), piping them to Wrangler.
+export function uploadSecrets(secrets, worker, wrangler = WRANGLER) {
   return new Promise((done) => {
-    const child = spawn(process.execPath, [wrangler, "secret", "bulk"], {
+    const child = spawn(process.execPath, [wrangler, ...bulkArgs(worker)], {
       cwd: PROJECT_ROOT,
       stdio: ["pipe", "inherit", "inherit"],
     });
@@ -216,7 +277,30 @@ async function main() {
     return;
   }
 
-  console.log(`Sets the Slack, Jira, GitHub and Cloudflare secrets of the Worker at ${url}.`);
+  const badUrl = urlProblem(url);
+  if (badUrl) {
+    out("FIX", badUrl);
+    process.exitCode = 1;
+    return;
+  }
+
+  let worker = "";
+  try {
+    worker = workerNameFrom(readFileSync(resolvePath(PROJECT_ROOT, "wrangler.jsonc"), "utf8"));
+  } catch {}
+  if (!worker) {
+    out("FIX", "Couldn't read the Worker's name from wrangler.jsonc");
+    process.exitCode = 1;
+    return;
+  }
+  const mismatch = urlWorkerProblem(url, worker);
+  if (mismatch) {
+    out("FIX", mismatch);
+    process.exitCode = 1;
+    return;
+  }
+
+  console.log(`Sets the Slack, Jira, GitHub and Cloudflare secrets of the Worker ${worker}, which ${url} serves.`);
   console.log("Paste each value when it is asked for. Each is checked straight away, secrets don't show as you");
   console.log("paste them, and nothing is written to disk. Enter alone skips a setting, which leaves the Worker's");
   console.log("value as it is. Nothing is uploaded until you say yes at the end.");
@@ -275,7 +359,7 @@ async function main() {
     out("skip", "Nothing to upload");
     return;
   }
-  console.log(`These go to the Worker as secrets: ${names.join(", ")}`);
+  console.log(`These go to the Worker ${worker} as secrets: ${names.join(", ")}`);
   const answer = await prompter.ask("Upload them now? (y/N)");
   prompter.close();
   if (!/^y(es)?$/i.test(answer)) {
@@ -283,7 +367,7 @@ async function main() {
     return;
   }
   const secrets = Object.fromEntries(names.map((name) => [name, values[name]]));
-  if (!(await uploadSecrets(secrets))) {
+  if (!(await uploadSecrets(secrets, worker))) {
     out("FIX", "Wrangler couldn't upload the secrets: its message is above");
     process.exitCode = 1;
     return;
@@ -306,8 +390,8 @@ async function main() {
     if (status !== 401) failed = true;
   }
   if (values.SLACK_SIGNING_SECRET) {
-    hint("Slack checks the signing secret itself: on the Slack app's Event Subscriptions page, press Retry");
-    hint("next to the Request URL. It says Verified when the secret is right.");
+    hint("Slack checks the signing secret itself. On the Slack app's Event Subscriptions page, set the");
+    hint(`Request URL to ${url}/webhooks/slack and save once it says Verified.`);
   }
   process.exitCode = failed ? 1 : 0;
 }
