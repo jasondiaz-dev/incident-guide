@@ -332,7 +332,7 @@ describe("simulatedGitHub", () => {
     expect(candidates[0]).toMatchObject({
       at: new Date(T - 6 * 60_000).toISOString(),
       deployedAt: new Date(T - 2 * 60_000).toISOString(),
-      url: "https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/changes/fixture.ts#pr-48",
+      url: "https://github.com/jasondiaz-dev/incident-guide/blob/main/src/worker/changes/fixture.ts#pr-48",
     });
     expect(new Set(candidates.map((change) => change.url)).size).toBe(candidates.length);
 

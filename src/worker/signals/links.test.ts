@@ -17,7 +17,7 @@ describe("dashboardLinks", () => {
   });
 
   it("links all simulated destinations to the checkout fixture", () => {
-    const fixture = "https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/signals/fixtures/checkout-5xx.json";
+    const fixture = "https://github.com/jasondiaz-dev/incident-guide/blob/main/src/worker/signals/fixtures/checkout-5xx.json";
     expect(SIMULATED_FIXTURE_URL).toBe(fixture);
     expect(dashboardLinks({ source: "simulated", service: "checkout", worker: "acme-checkout" })).toEqual({
       metrics: fixture,

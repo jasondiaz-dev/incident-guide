@@ -42,7 +42,7 @@ import {
 export const GITHUB_API = "https://api.github.com";
 export const GITHUB_API_VERSION = "2022-11-28";
 /** GitHub rejects requests without a User-Agent; it asks for the application's name. */
-export const USER_AGENT = "cf-ai-incident-guide";
+export const USER_AGENT = "incident-guide";
 /** GitHub requests one scan may make, and how long it may take. */
 export const MAX_CALLS = 20;
 export const SCAN_DEADLINE_MS = 45_000;

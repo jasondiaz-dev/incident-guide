@@ -393,7 +393,7 @@ A check makes at most 11 Cloudflare calls (`MAX_CALLS_PER_CHECK`), each with an 
 
 **Findings and links.** Each finding is a `Signal`: its kind (`onset`, `already_elevated`, `no_spike`, `recovery`, `relapse` or `steady`), the minute, the rate, the baseline, a summary written by code, and links. At most 20 are kept, dropping first the oldest that aren't onsets or recoveries. The onset and the recovery also add a timeline `finding` with source `cloudflare` at their minute. A new finding is one `signal_found` event: Slack posts `*Metrics:* <summary>` with a Dashboard link, Jira adds a comment with the link, the simulated stand-ins post the same with "(simulated)", and the feed gets one notice with Metrics, Logs and Deployments links (https only). Simulated Slack skips Cloudflare timeline entries, so a finding isn't posted twice.
 
-Summaries carry the numbers, because reviewers can't open the demo account's dashboard. Times are absolute, in the incident's time zone. An onset finding from the simulated history:
+Summaries carry the numbers, because visitors can't open the demo account's dashboard. Times are absolute, in the incident's time zone. An onset finding from the simulated history:
 
 > Errors on acme-checkout rose from 0.1% to 16.7% at 13:34 CST (Workers metrics, simulated). Elevated since 13:34 CST (read through 13:46 CST). Failing path: /checkout, 45.8% of its requests (100% of failures). Version 7f3a9c1 carries 100% of failures. Top exception (from Workers Logs): “payment provider timed out after 2000 ms”, 12 times. Start time moved from 13:38 CST to 13:34 CST.
 
@@ -783,15 +783,6 @@ The real GitHub client is unit-tested against a stubbed `fetch` (`src/worker/cha
 
 A booked metrics check isn't waited for: `metricsChecked()` in `test/app.ts` makes the booking due and fires the agent's alarm, then waits on the record, as `scanned()` does for changes.
 
-## Requirements coverage
-
-| Assignment asks for | Covered by |
-|---|---|
-| LLM | Llama 3.3 on Workers AI: chat, record updates from conversation, suspected-change reasons, postmortem steps |
-| Workflow / coordination | `IncidentOpenWorkflow` and `PostmortemWorkflow` (Workflows), agents as Durable Objects, the channel outbox, scheduled reminders, the agent's scheduled change scans and Cloudflare metrics watch |
-| User input via chat | Web chat (HTTP in, SSE streaming out), and the incident's Slack channel |
-| Memory or state | Per incident: record, activity feed, outbox. Per workspace: routing table, past incidents and what they taught, found by meaning (see "Memory") |
-
 ## Demo environment
 
 The demo runs against a dedicated Slack workspace, a Jira Cloud site with an INC project, and a synthetic service with a real problem:
@@ -800,11 +791,10 @@ The demo runs against a dedicated Slack workspace, a Jira Cloud site with an INC
 - **Traffic:** a generator keeps steady synthetic requests flowing, so the dashboards show a normal baseline. It only runs around demos, to stay within plan limits.
 - **The fault:** a real "bad" commit that fails a share of `/checkout` requests. One command deploys it and another rolls it back, so the dashboards show a genuine error spike and a matching deployment for the Guide to find and trace.
 
-Reviewers can't join that Slack, Jira or Cloudflare account, so:
+Visitors can't join that Slack, Jira or Cloudflare account, so:
 
 - the web activity feed mirrors Slack and Jira (each entry badged with its source), and the Guide's metric findings state the numbers rather than only linking to a dashboard,
-- the README includes a short screen recording of Slack, Jira, the Cloudflare dashboard and the web app side by side,
-- when a channel isn't configured, a simulated adapter stands in: outbound messages appear in the activity feed, and the "Start sample incident" button injects scripted Slack and Jira events and recorded Cloudflare query results through the same paths the real integrations use.
+- when a channel isn't configured, a simulated stand-in takes its place: outbound messages appear in the activity feed, and simulated GitHub and Cloudflare data go through the same parsers the real integrations use, labelled as simulated wherever they show.
 
 **Slack and Jira, as set up (#18).** [demo-setup.md](demo-setup.md) has the steps, and [slack-app-manifest.yaml](slack-app-manifest.yaml) creates the Slack app with its scopes and Events API subscription in one paste. The choices behind them:
 
@@ -827,7 +817,7 @@ Reviewers can't join that Slack, Jira or Cloudflare account, so:
 - **One connected workspace.** Only `CHANNELS_WORKSPACE`'s incidents read the account. Every other workspace gets the simulated `acme-checkout`.
 - **Recorded once.** After a #20 run, `npm run record:cloudflare` turns the real responses into the fixture the simulated source replays. It keeps only the fields the fixture needs, replaces ids with made-up ones (numbered at both ends, since deploy refs show an id's start and audit refs its end), reduces paths and exception messages to safe forms, and refuses to write a fixture that still contains a token or the account id. An audit path keeps the shape the ranking drops it by (uploads, deployments, versions, tails), and a tail session keeps its description, so the replay drops the same entries as a live scan. The fixture keeps only two deployments, so the recorder leaves out each deploy's settings, subdomain and schedules writes itself, judged against every deployment it read (a rehearsal's and the rollback's too), and records one on its own as an ordinary settings change, which the replay's whole-minute times can't fold into a deployment. It records only entries the ranking can consider, naming each the way the ranking does: no views, no other Worker's entries, no read or deploy part that changes nothing (Cloudflare logs reads as creates: the Guide's own were about 150 in the 2026-12-13 incident hour), and no unnamed entry with a scope the ranking drops. It keeps those nearest the fault, up to the 20th the ranking would list; uploads, deployments, versions, tails and failures, which the replay drops in turn, don't count toward the 20, so they can't crowd out a change a live scan would list (the 20 of those nearest the fault are kept too). The fixture keeps no uri for an unnamed entry, so the recorder applies those rules itself. An entry named only by its resource or a services path is recorded with a Worker resource that names it in the replay too, and a tail's end is recorded as this Worker's.
 
-**The demo service, as built (#20).** [demo-setup.md](demo-setup.md#10-the-demo-service-20) has the steps. The service lives in its own private repository, [tacomaboy/acme-checkout](https://github.com/tacomaboy/acme-checkout). The choices behind it:
+**The demo service, as built (#20).** [demo-setup.md](demo-setup.md#10-the-demo-service-20) has the steps. The service lives in its own private repository, [jasondiaz-dev/acme-checkout](https://github.com/jasondiaz-dev/acme-checkout). The choices behind it:
 
 - **Traffic through a service binding.** A second Worker, `acme-traffic`, on a one-minute Cron Trigger sends 25 requests per run to `acme-checkout` through a service binding, spread over 50 seconds. That is about 36,000 requests a day against Workers Free's 100,000, and 25 subrequests against its 50 per invocation. The on/off switch is a variable set at deploy time, so switching traffic never adds a deployment to the checkout Worker's history.
 - **A fault that counts as an error.** The fault lowers the payment timeout from 2,000 to 400 ms, so the 40% of orders the simulated gateway sends to risk review (0.4 to 1.0 s) outlast it. The timeout error is deliberately not caught: Workers analytics count an invocation that throws as an error, and an HTTP 500 the code returned itself would not count, so catching it would hide the spike from the Guide. Cloudflare answers the caller with a 500 and the log has an `event: "error"` line with the message.
@@ -837,7 +827,7 @@ Reviewers can't join that Slack, Jira or Cloudflare account, so:
 
 ## Scope
 
-**Out of scope for the submission**, noted as roadmap: voice input (a stretch goal, built only if time allows), the email channel, PagerDuty and monitoring alerts as inputs, opening an incident from Slack with a `/incident` command, sign-in (a workspace is an unguessable id kept in the browser), a settings UI for channel configuration (the demo workspace is configured with Wrangler secrets, the service-to-repository and service-to-Worker maps included), and commenting on a confirmed-cause PR in GitHub (it would need write access, and the Guide's GitHub token is read-only).
+**Out of scope for now**, noted as roadmap: voice input (a stretch goal), the email channel, PagerDuty and monitoring alerts as inputs, opening an incident from Slack with a `/incident` command, sign-in (a workspace is an unguessable id kept in the browser), a settings UI for channel configuration (the demo workspace is configured with Wrangler secrets, the service-to-repository and service-to-Worker maps included), and commenting on a confirmed-cause PR in GitHub (it would need write access, and the Guide's GitHub token is read-only).
 
 **Guardrails for a public demo:** rate limits on model use, a size cap on messages, read-only GitHub and Cloudflare tokens, and a "delete workspace" button that clears both agents' data.
 

@@ -182,12 +182,12 @@ The Guide reads Worker request and error counts, Workers Logs, deployments and a
 
 ## 10. The demo service (#20)
 
-The Guide needs a real problem to find, so the demo has its own service: `acme-checkout`, a small Worker in a private GitHub repository ([tacomaboy/acme-checkout](https://github.com/tacomaboy/acme-checkout)), a traffic generator that keeps requests flowing, and a fault that one command switches on and another switches off. Everything is committed in that repository, so it can be rebuilt on any Cloudflare account.
+The Guide needs a real problem to find, so the demo has its own service: `acme-checkout`, a small Worker in a private GitHub repository ([jasondiaz-dev/acme-checkout](https://github.com/jasondiaz-dev/acme-checkout)), a traffic generator that keeps requests flowing, and a fault that one command switches on and another switches off. Everything is committed in that repository, so it can be rebuilt on any Cloudflare account.
 
 **1. The service.** `GET /health`, `GET /cart?id=<cartId>` and `POST /checkout` (`{ "cartId": "..." }`). The checkout calls a simulated payment gateway with a 2 second timeout. The repository has an eight-commit history from three made-up authors, and Workers Logs is on (`observability` in `wrangler.jsonc`, with every request logged). To deploy it:
 
 ```sh
-git clone https://github.com/tacomaboy/acme-checkout
+git clone https://github.com/jasondiaz-dev/acme-checkout
 cd acme-checkout
 npm install
 npx wrangler login    # once
@@ -219,7 +219,7 @@ npm run demo:fix
 
 **4. Connect the Guide.** For the connected workspace:
 
-- `GITHUB_REPOSITORIES`: `checkout=tacomaboy/acme-checkout`, with a fine-grained token limited to that repository (section 8).
+- `GITHUB_REPOSITORIES`: `checkout=jasondiaz-dev/acme-checkout`, with a fine-grained token limited to that repository (section 8).
 - `CLOUDFLARE_WORKERS`: `checkout=acme-checkout`, with the read token from section 9.
 
 **5. Dashboard views the Guide links to.** Replace nothing: these redirect to your account.
