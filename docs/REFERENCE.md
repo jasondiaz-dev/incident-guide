@@ -25,7 +25,7 @@ The details behind the [README](../README.md): scripts, settings, Slack commands
 
 ## Settings
 
-Every integration is optional. A workspace without them gets the simulated stand-ins. Locally the secrets go in `.dev.vars` (copy [`.dev.vars.example`](../.dev.vars.example), which explains each one) or through `npm run dev:channels`. For the deployed app, use `npm run setup:channels` or `npx wrangler secret put NAME`.
+Every integration is optional. A workspace without them gets the simulated stand-ins. Locally the secrets go in `.dev.vars` (copy [`.dev.vars.example`](../.dev.vars.example), which explains each one) or through `npm run dev:channels`. For the deployed app, use `npm run setup:channels` or `npx wrangler secret put NAME --name incident-guide`.
 
 | Setting | Where | What it does |
 |---|---|---|
