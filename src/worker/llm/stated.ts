@@ -96,13 +96,14 @@ const DEFERRAL = /\b(?:hold(?:ing)? off|too early|wait(?:ing)?\s+(?:on|for|until
 const BARE_TARGET = /^\s*(?:-->|->|→|=>|⇒|--|—|to\b|or\b|\/|-|–)\s*(?:[1-3]|one|two|three)\b(?![.,]\d|\s*%)/i;
 /**
  * A spaced dash or slash, then a count, starts a description instead: "SEV1 - 3 regions down",
- * "SEV2 - 2 of 4 providers", "Sev 2 – 1 customer escalated". The count is followed by "of", a
- * plural word, or after a 1 any word, but not by a hedge or a word that leaves the level open
- * ("sev 2 - 3 probably", "sev 1 - 2 now" stay bare numbers). The arrow, "to" and "or" forms always
- * stay bare numbers ("sev1 -> 2 now", "SEV1 to 2 regions").
+ * "SEV2 - 2 of 4 providers", "Sev 2 – 1 customer escalated". The count is followed by "of" or a
+ * counted thing from a closed list (regions, customers, services, hours…), never a verb or filler
+ * word ("sev 2 - 3 seems right", "sev 2 - 1 please", "sev 2 - 3 probably" stay bare numbers). The
+ * arrow, "to" and "or" forms always stay bare numbers ("sev1 -> 2 now", "SEV1 to 2 regions").
  */
-const COUNT_AFTER =
-  /^\s+(?:--|—|\/|-|–)\s+(?:[1-3]|one|two|three)\s+(?!(?:if|unless|once|when|or|to|now|then|maybe|perhaps|probably|possibly|depending|either|may|might|could)\b)(?:of\b|[a-z]{2,}s\b|(?<=(?:1|one)\s+)[a-z])/i;
+const COUNT_NOUN =
+  String.raw`(?:region|zone|az|dc|datacent(?:er|re)|customer|user|client|account|tenant|merchant|seller|partner|provider|vendor|bank|service|host|node|pod|server|machine|vm|instance|cluster|site|store|market|team|app|api|endpoint|database|db|shard|replica|queue|job|worker|broker|gateway|min(?:ute)?|hour|hr|day|week|sec(?:ond)?|ms|error|failure|outage|incident|ticket|complaint|payment|transaction|txn|request|feature|product|system|component|device|browser|platform|location|office|environment|env)(?:s|es)?|(?:countr|cit)(?:y|ies)`;
+const COUNT_AFTER = new RegExp(String.raw`^\s+(?:--|—|\/|-|–)\s+(?:[1-3]|one|two|three)\s+(?:of|${COUNT_NOUN})\b`, "i");
 
 /** The last `count` words of `text`'s final clause. */
 function lastWords(text: string, count: number): string {

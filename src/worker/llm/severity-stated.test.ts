@@ -174,6 +174,20 @@ describe("severitiesStated: a bare-number shorthand is unclear (#13)", () => {
     ["sev 2 - 3 unless payments fail", unclear("SEV2")],
     ["sev 2 - 3 depending on impact", unclear("SEV2")],
     ["sev 2 - 3 for now", unclear("SEV2")],
+    // A verb or filler word after the number is not a count that starts a description (NB1).
+    ["sev 2 - 3 seems right", unclear("SEV2")],
+    ["sev 1 - 2 sounds right to me", unclear("SEV1")],
+    ["sev 2 / 3 seems fair", unclear("SEV2")],
+    ["sev 2 - 3 depends", unclear("SEV2")],
+    ["sev 1 - 2 makes sense", unclear("SEV1")],
+    ["sev 1 - 2 tops", unclear("SEV1")],
+    ["sev 2 - 1 for now", unclear("SEV2")],
+    ["sev 3 - 1 is fine", unclear("SEV3")],
+    ["sev 2 - 1 imo", unclear("SEV2")],
+    ["sev 2 - 3 covers it", unclear("SEV2")],
+    ["sev 1 - 2 gets my vote", unclear("SEV1")],
+    ["sev 2 - 1 please", unclear("SEV2")],
+    ["sev 2 - 3 thanks", unclear("SEV2")],
   ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
 
   it.each(["sev-2", "it's a sev 2"])("reads %j as one level", (message) =>
@@ -193,6 +207,7 @@ describe("severitiesStated: a count after a level describes it, and isn't a bare
     ["SEV1 — 2 of our 3 regions are down", "", level("SEV1")],
     ["yes", "I'd suggest SEV1 - 3 of your regions are failing. Confirm?", level("SEV1")],
     ["yes", "I'd suggest SEV1 — 3 of your regions are failing. Confirm?", level("SEV1")],
+    ["yes", "I'd say SEV2 - 3 seems more likely. Should I set it?", unclear("SEV2")],
     // Still unclear: the decimal point ends the sentence before the "%", and a fraction reads as a bare number.
     ["SEV2 - 2.5% error rate", "", unclear("SEV2")],
     ["SEV2 - 2/3 of requests", "", unclear("SEV2")],
