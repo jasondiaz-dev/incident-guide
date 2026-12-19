@@ -84,13 +84,14 @@ const HEDGE =
 /**
  * A "when" or "once" that only says when to do it: "when you get a chance", "once you can", "when
  * possible". It isn't a hedge, so "Downgrade from SEV1 to SEV2 when you can" records SEV2. The
- * phrase must end its clause: only the end of the text, a punctuation mark or "please", "thanks" or
- * "thank you" may follow it. So "Once you can confirm payments recovered, ...", "when you're able
+ * phrase must end its clause: only the end of the text or a punctuation mark may follow it, or
+ * "please", "thanks" or "thank you" that itself ends the clause ("when you can, thanks"; "once you
+ * can please verify recovery" is a condition). So "Once you can confirm payments recovered, ...", "when you're able
  * to verify" and "once you get a chance to confirm" are conditions and stay hedges, and so do a
  * bare "when ready" and "once ready".
  */
 const DOER_TIMING =
-  /\b(?:when|whenever|once)\s+(?:(?:(?:you|u)\s+(?:get|have)|you've\s+got)\s+(?:a\s+)?(?:chance|sec(?:ond)?|min(?:ute)?|moment)|(?:you|u)\s+can|(?:you're|you\s+are|u\s+r)\s+(?:ready|free|able)|possible|convenient)(?=\s*(?:$|[,.;:!?]|(?:please|thanks|thank\s+you)\b))/gi;
+  /\b(?:when|whenever|once)\s+(?:(?:(?:you|u)\s+(?:get|have)|you've\s+got)\s+(?:a\s+)?(?:chance|sec(?:ond)?|min(?:ute)?|moment)|(?:you|u)\s+can|(?:you're|you\s+are|u\s+r)\s+(?:ready|free|able)|possible|convenient)(?=\s*(?:(?:please|thanks|thank\s+you)\s*)?(?:$|[,.;:!?]))/gi;
 /** Makes "SEV1 to SEV2" a change of level rather than a range ("I'd say SEV2 to SEV3"). */
 const CHANGE_VERB =
   /\b(?:mov(?:e|es|ed|ing)|chang(?:e|es|ed|ing)|lower(?:s|ed|ing)?|rais(?:e|es|ed|ing)|bump(?:s|ed|ing)?|downgrad(?:e|es|ed|ing)|upgrad(?:e|es|ed|ing)|drop(?:s|ped|ping)?|(?:de-?)?escalat(?:e|es|ed|ing)|reduc(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|go(?:es|ing)?|went|tak(?:e|es|en|ing)|took|switch(?:es|ed|ing)?)\b/i;
@@ -107,7 +108,8 @@ const BARE_TARGET = /^\s*(?:-->|->|→|=>|⇒|--|—|to\b|or\b|\/|-|–)\s*(?:[1
 /**
  * A spaced dash or slash, then a count or a clock time, starts a description instead: "SEV1 - 3
  * regions down", "SEV2 - 2 of 4 providers", "Sev 2 – 1 customer escalated", "SEV1 - 3:05 onset",
- * "SEV2 - 2 pm start". The count is followed by "of" or a counted thing from a closed list
+ * "SEV2 - 2 pm start". A spaced "am" isn't a clock time, since it can be the verb ("sev 2 - 3 am
+ * not sure"). The count is followed by "of" or a counted thing from a closed list
  * (regions, customers, hours…), never a verb or filler word ("sev 2 - 3 seems right", "sev 2 - 1
  * please", "sev 2 - 3 probably" stay bare numbers). People aren't on the list: "sev 2 - 3 people
  * think so" is a range and an opinion, which the list can't tell from a count of people, so "SEV2 -
@@ -117,7 +119,7 @@ const BARE_TARGET = /^\s*(?:-->|->|→|=>|⇒|--|—|to\b|or\b|\/|-|–)\s*(?:[1
 const COUNT_NOUN =
   String.raw`(?:region|zone|az|dc|datacent(?:er|re)|customer|user|client|account|tenant|merchant|seller|partner|provider|vendor|bank|service|host|node|pod|server|machine|vm|instance|cluster|site|store|market|team|app|api|endpoint|database|db|shard|replica|queue|job|worker|broker|gateway|min(?:ute)?|hour|hr|day|week|sec(?:ond)?|ms|error|failure|outage|incident|ticket|complaint|payment|transaction|txn|request|feature|product|system|component|device|browser|platform|location|office|environment|env)(?:s|es)?|(?:countr|cit)(?:y|ies)`;
 const COUNT_AFTER = new RegExp(
-  String.raw`^\s+(?:--|—|\/|-|–)\s+(?:(?:[1-3]|one|two|three)\s+(?:of|${COUNT_NOUN})\b|[1-3](?::[0-5]\d|\s*[ap]m\b(?!\s+i\b)))`,
+  String.raw`^\s+(?:--|—|\/|-|–)\s+(?:(?:[1-3]|one|two|three)\s+(?:of|${COUNT_NOUN})\b|[1-3](?::[0-5]\d|\s*pm\b))`,
   "i",
 );
 

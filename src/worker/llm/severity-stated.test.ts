@@ -452,6 +452,14 @@ describe("severitiesStated: a 'when' or 'once' that only times the request isn't
     ["When you have a moment to check the error rate drops, move it from SEV2 to SEV3", unclear("SEV2", "SEV3")],
     ["Once ready, sev2 -> sev1", unclear("SEV1", "SEV2")],
     ["When ready, move from SEV1 to SEV2", unclear("SEV1", "SEV2")],
+    // "please" or "thanks" counts only when it ends the clause too.
+    ["Move it from SEV1 to SEV2 once you can please verify recovery", unclear("SEV1", "SEV2")],
+    ["Downgrade from SEV1 to SEV2 when you can please confirm the fix first", unclear("SEV1", "SEV2")],
+    ["Once you can please confirm recovery, then move from SEV1 to SEV2", unclear("SEV1", "SEV2")],
+    ["When you can please check errors dropped and then sev1 -> sev2", unclear("SEV1", "SEV2")],
+    ["Downgrade from SEV1 to SEV2 when you can thanks for checking payments recovered", unclear("SEV1", "SEV2")],
+    ["Downgrade from SEV1 to SEV2 when you can please", level("SEV2")],
+    ["sev1 -> sev2 once you get a chance, thank you", level("SEV2")],
     // A conditional or future change, a guess or a range is still two levels.
     ["We'll downgrade from SEV1 to SEV2 once payments recover", unclear("SEV1", "SEV2")],
     ["If checkout recovers, move it from SEV1 to SEV2", unclear("SEV1", "SEV2")],
@@ -477,6 +485,11 @@ describe("severitiesStated: a clock time or a count of things after a level's da
     ["sev 2 - 3 responders think", unclear("SEV2")],
     ["sev 2 - 3 people probably", unclear("SEV2")],
     ["SEV2 / 2:30 start", level("SEV2")],
+    // A spaced "am" may be the verb, so it isn't a clock time.
+    ["sev 2 - 3 am not sure", unclear("SEV2")],
+    ["sev 2 - 3 am thinking", unclear("SEV2")],
+    ["sev 2 - 3 am guessing", unclear("SEV2")],
+    ["SEV1 - 3:05 am onset", level("SEV1")],
     ["sev 2 - 3", unclear("SEV2")],
     ["sev 2 - 3 seems right", unclear("SEV2")],
     ["sev 2 - 1 please", unclear("SEV2")],
