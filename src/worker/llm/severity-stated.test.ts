@@ -312,6 +312,13 @@ describe("severitiesStated: after 'X rather than Y', a comma leaves the next lev
     // A period still ends it: the second sentence is the leading form.
     ["SEV3. Rather than SEV1, SEV2", "", unclear("SEV2", "SEV3")],
   ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
+
+  // A "was" level before the marker is past, so the marker's list runs on as in the leading form.
+  it.each<[string, string]>([
+    ["yes", "Similar checkout outages were SEV2, rather than SEV1, or SEV3 when only internal tools were hit. Are customers affected?"],
+    ["yes", "Previous incidents were SEV2, SEV3, rather than SEV1, or P1."],
+    ["It was SEV2, rather than SEV1, or SEV3. Don't bump it from SEV2 to SEV1.", ""],
+  ])("finds no level in %j after %j", (message, reply) => expect(severitiesStated(message, reply)).toEqual(NONE));
 });
 
 describe("severitiesStated: a negated range sets a 'was' level aside like a cancelled change (#13)", () => {
