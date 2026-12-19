@@ -303,6 +303,14 @@ describe("severitiesStated: after 'X rather than Y', a comma leaves the next lev
     ["Make it SEV2 instead of SEV1", "", level("SEV2")],
     ["P2 rather than P1", "", level("SEV2")],
     ["Instead of SEV2 or SEV3 I'd go SEV1", "", level("SEV1")],
+    // A comma, a dash or an opening bracket right before the marker doesn't end the level's stretch.
+    ["SEV2, rather than SEV1, or SEV3", "", unclear("SEV2", "SEV3")],
+    ["Make it SEV2, instead of SEV1, or SEV3 if it's just internal", "", unclear("SEV2", "SEV3")],
+    ["SEV2 (rather than SEV1), or SEV3", "", unclear("SEV2", "SEV3")],
+    ["SEV2 — rather than SEV1, or SEV3", "", unclear("SEV2", "SEV3")],
+    ["yes", "I'd suggest SEV2, rather than SEV1, or SEV3 if only the EU is affected.", unclear("SEV2", "SEV3")],
+    // A period still ends it: the second sentence is the leading form.
+    ["SEV3. Rather than SEV1, SEV2", "", unclear("SEV2", "SEV3")],
   ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
 });
 
@@ -310,4 +318,31 @@ describe("severitiesStated: a negated range sets a 'was' level aside like a canc
   it("finds no level in a 'was' level beside a negated range", () => {
     expect(severitiesStated("It was SEV2. Not SEV1 to SEV3 though.", "")).toEqual(NONE);
   });
+
+  it("keeps a 'was' level beside a negated 'between' range, which is not a cancelled change", () => {
+    expect(severitiesStated("It was SEV2. Not between SEV1 and SEV3.", "")).toEqual(level("SEV2"));
+  });
+});
+
+describe("severitiesStated: a rejected level sets a 'was' level aside when no other level is left (#13)", () => {
+  it.each([
+    "It was SEV2 earlier. Rather than SEV2, SEV1 or SEV3.",
+    "It was SEV2. Rather than SEV2, SEV3 or SEV1.",
+    "It was SEV2. Rather than SEV2 or SEV3, let's wait.",
+    "It was SEV2 earlier. Instead of SEV2, SEV1, or SEV3 if internal.",
+    "It was SEV1. Rather than SEV1, SEV2 and SEV3 are both possible",
+    "It was SEV2 all along, rather than SEV1",
+    "It was SEV3 earlier. Rather than SEV1 or SEV2, let's hold off.",
+  ])("finds no level in %j", (message) => expect(severitiesStated(message, "")).toEqual(NONE));
+
+  it("hints nothing for the 'was' level", () => {
+    const message = "It was SEV2 earlier. Rather than SEV2, SEV1 or SEV3.";
+    expect(statedButUnrecorded({ severity: null, roles: {} }, message, "", "Priya")).toEqual([]);
+  });
+
+  // With another level left, the "was" level stays and the two are unclear.
+  it.each<[string, SeverityStated]>([
+    ["It was SEV2 earlier. SEV1 rather than SEV2.", unclear("SEV1", "SEV2")],
+    ["It was SEV2. Rather than SEV1, SEV3.", unclear("SEV2", "SEV3")],
+  ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
 });
