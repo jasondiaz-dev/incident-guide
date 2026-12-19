@@ -504,11 +504,14 @@ describe("the design's phrases, from the message through set_severity (#13)", ()
     { message: "downgrade from SEV1 to SEV2", reply: "", start: "SEV1", after: "SEV2" },
     { message: "sev1 -> sev2", reply: "", start: "SEV1", after: "SEV2" },
     { message: "bump it to SEV1, it was SEV2", reply: "", start: "SEV2", after: "SEV1" },
+    // With no severity yet, the old level's call is refused rather than "already".
+    { message: "downgrade from SEV1 to SEV2", reply: "", start: null, after: "SEV2" },
+    { message: "sev1 -> sev2", reply: "", start: null, after: "SEV2" },
     { message: "yes", reply: "SEV2, though it could become SEV1. Who is running the incident?", start: null, after: null },
     { message: "SEV0", reply: "", start: null, after: null },
     { message: "SEV4", reply: "", start: null, after: null },
     { message: "P0", reply: "", start: null, after: null },
-  ])("$message leaves $after", async ({ message, reply, start, after }) => {
+  ])("$message from $start leaves $after", async ({ message, reply, start, after }) => {
     const judge = mockJudge("apply");
     const stated = severitiesStated(message, reply);
     const named = severitiesNamed(message, reply);

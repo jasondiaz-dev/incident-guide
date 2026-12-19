@@ -168,8 +168,9 @@ const BEFORE_MARKER = /(?<![\s,(\[{–—-])[\s,(\[{–—-]+$/;
  * "Rather than SEV1, ...". The stretch runs back from the marker to the nearest "," ";" ":" "." "!"
  * or "?", except that a comma, a dash or an opening bracket right before the marker doesn't end it
  * ("SEV2, rather than SEV1" and "SEV2 (rather than SEV1)" are trailing too). The marker goes first,
- * since `CLAUSE_BREAK` would split on it. Any level counts here; `levelIn` then treats the form as
- * trailing only when that level is other than a was, were or used-to-be one.
+ * since `CLAUSE_BREAK` would split on it. Any level counts here; `levelMentionsIn` then treats the
+ * form as trailing only when the last level before the marker is other than a was, were or
+ * used-to-be one.
  */
 function statedBeforeMarker(before: string): boolean {
   const stretch = before.replace(REPLACED_AFTER, "").replace(BEFORE_MARKER, "");
@@ -243,7 +244,8 @@ function levelMentionsIn(sentence: { text: string; asks: boolean }, questionsCou
   };
   /**
    * Per replaced mention: whether a level came before its "instead of" or "rather than" in the same
-   * stretch. The loop below clears it when that level is a was, were or used-to-be one.
+   * stretch. The loop below clears it when the last level before the marker is a was, were or
+   * used-to-be one.
    */
   const trailing = found.map(({ start }, i) => replaced[i]! && statedBeforeMarker(text.slice(0, start)));
   for (let i = 1; i < mentions.length; i++) {
@@ -255,9 +257,9 @@ function levelMentionsIn(sentence: { text: string; asks: boolean }, questionsCou
     // Any of the joins lists a level after "was". After "instead of" or "rather than", a comma
     // more often starts the level meant instead ("Rather than SEV1, SEV2"), so a comma alone joins
     // only inside a list that closes later ("Rather than SEV1, SEV2 or SEV3"), and no comma joins
-    // once a level other than a was, were or used-to-be one came before the marker in the same
-    // stretch (`statedBeforeMarker`): "SEV2 rather than SEV1, or SEV3" and "SEV2, rather than
-    // SEV1, or SEV3" leave SEV3 open.
+    // once a level came before the marker in the same stretch (`statedBeforeMarker`) and the last
+    // level before the marker isn't a was, were or used-to-be one: "SEV2 rather than SEV1, or
+    // SEV3" and "SEV2, rather than SEV1, or SEV3" leave SEV3 open.
     const commaJoins = !trailing[i - 1] && (join === "commaWord" || closesAfter(i));
     if (replaced[i - 1] && (join === "word" || join === "symbol" || commaJoins)) {
       replaced[i] = mentions[i]!.changed = mentions[i]!.rejected = true;
@@ -307,14 +309,14 @@ function mentionScan(text: string, questionsCount: boolean) {
  * "Instead of", "rather than" and "was" also cover the levels listed right after theirs ("rather
  * than SEV1 or SEV2"). After "was" a comma lists a level too; after "instead of" or "rather than"
  * it does only in a list that closes later with "or", "and" or "nor", and not at all once a level
- * other than a was, were or used-to-be one came before the marker in the same stretch of the
- * sentence, meaning with no "," ";" or ":" between them other than a comma, a dash or an opening
- * bracket right before the marker. So "Rather than SEV1, SEV2" gives SEV2, "SEV2 rather than SEV1,
- * or SEV3" and "SEV2, rather than SEV1, or SEV3" leave two levels, and "Past incidents were SEV2,
- * rather than SEV1, or SEV3" sets all three aside in the Guide's reply. A change negated or held
- * off anywhere earlier in its clause records neither level, and one whose old level is negated or
- * held off records neither either, even when that level is off the scale ("Don't downgrade from P0
- * to P1"). In a sentence that hedges ("if", "could", "anywhere", "between"...) only "instead of"
+ * came before the marker in the same stretch of the sentence, meaning with no "," ";" or ":"
+ * between them other than a comma, a dash or an opening bracket right before the marker, unless
+ * the last level before the marker is a was, were or used-to-be one. So "Rather than SEV1, SEV2"
+ * gives SEV2, "SEV2 rather than SEV1, or SEV3" and "SEV2, rather than SEV1, or SEV3" leave two
+ * levels, and "Past incidents were SEV2, rather than SEV1, or SEV3" sets all three aside in the
+ * Guide's reply. A change negated or held off anywhere earlier in its clause records neither
+ * level, and one whose old level is negated or held off records neither either, even when that
+ * level is off the scale ("Don't downgrade from P0 to P1"). In a sentence that hedges ("if", "could", "anywhere", "between"...) only "instead of"
  * and "rather than" mark a level old, so a hypothetical or range stays two levels. "Was" always
  * sets a level aside in the Guide's reply. In a person's message it does only beside a cancelled
  * change, or a level that is the target of an arrow or a change's "to" or whose clause opens with

@@ -258,9 +258,10 @@ export function recordTools(record: RecordAccess, context: ToolContext) {
         if (early) return early;
         // Severity sets the update cadence (and, with Slack and Jira, who gets paged), so it is
         // only ever what a person said: never the model's guess (#31). The rules, then the judge (#57).
-        // An unclear message, and a level it names that the rules set aside (a change's old level),
-        // are refused without the judge, so a change records the level it moves to whatever the
-        // judge would say (#13). A level the message never names still goes to the judge.
+        // An unclear message, and beside a stated level another level it names (a change's old
+        // level), are refused without the judge, so a change records the level it moves to
+        // whatever the judge would say (#13). A level the message never names, and any level when
+        // it states none, still goes to the judge.
         const stated = context.severitiesStated;
         if (stated.kind === "unclear") {
           const error = stated.levels.length >= 2

@@ -1,7 +1,7 @@
 // Severity phrasings added by #13. They live here, not in stated.test.ts, because `npm run
 // judge:cases` builds the judge eval from that file's calls, and adding these mustn't change its
-// cases. The judge never decides their levels: an unclear result and a level the message names
-// are refused without it, and only a level the message never names can still reach it.
+// cases. An unclear result, and beside a level the rules find another level the message names, are
+// refused without the judge; a none result, and a level the message never names, still reach it.
 import { describe, expect, it } from "vitest";
 import type { Severity } from "../../shared/incident";
 import { severitiesNamed, severitiesStated, statedButUnrecorded, type SeverityStated } from "./stated";

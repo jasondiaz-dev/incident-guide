@@ -16,7 +16,7 @@ const TWO_LEVELS = "SEV2, though it could become SEV1. Who is running the incide
 const setSeverity = (severity: Severity): ModelReply => ({ calls: [{ name: "set_severity", args: { severity } }] });
 
 /** The question the judge gets about severity, while the record holds `now`. It never holds the proposed level. */
-const severityQuestion = (message: string, now: Severity) => ({
+const severityQuestion = (message: string, now: Severity | "not set") => ({
   subject: { kind: "severity", name: "severity" },
   values: [...SEVERITIES],
   record: [`Severity now: ${now}`],
@@ -28,15 +28,19 @@ const severityQuestion = (message: string, now: Severity) => ({
 describe("severity phrases in the web chat (#13)", () => {
   // The model calls SEV1, SEV2 and SEV3 in that order. Each row names SEV1 and SEV2 or none: a
   // named level other than the stated one is refused without the judge, so the judge is asked once,
-  // about SEV3, the level the message never names, while the record holds `judgedAt`.
+  // about SEV3, the level the message never names, while the record holds `judgedAt`. From no
+  // severity, the old level's call is refused rather than "already": had it reached the judge, the
+  // fake would have applied SEV1 and been asked twice.
   it.each<{ message: string; start: Severity | null; after: Severity | null; judgedAt: Severity[] }>([
     { message: "downgrade from SEV1 to SEV2", start: "SEV1", after: "SEV2", judgedAt: ["SEV2"] },
     { message: "bump it to SEV1, it was SEV2", start: "SEV2", after: "SEV1", judgedAt: ["SEV1"] },
     { message: "sev1 -> sev2", start: "SEV1", after: "SEV2", judgedAt: ["SEV2"] },
+    { message: "downgrade from SEV1 to SEV2", start: null, after: "SEV2", judgedAt: ["SEV2"] },
+    { message: "sev1 -> sev2", start: null, after: "SEV2", judgedAt: ["SEV2"] },
     { message: "SEV0", start: null, after: null, judgedAt: [] },
     { message: "SEV4", start: null, after: null, judgedAt: [] },
     { message: "P0", start: null, after: null, judgedAt: [] },
-  ])("$message leaves $after", async ({ message, start, after, judgedAt }) => {
+  ])("$message from $start leaves $after", async ({ message, start, after, judgedAt }) => {
     const ai = fakeWorkersAI([...SEVERITIES.map(setSeverity), { text: "Noted." }], {}, () => said("SEV1"));
     const { id } = await setupSlack(start);
 
@@ -65,6 +69,25 @@ describe("severity phrases in the web chat (#13)", () => {
 });
 
 describe("severity phrases in Slack (#13)", () => {
+  /** One Slack message whose extraction proposes `extracted`, judged by a fake that reports `judge`. */
+  async function extractOnSlack(text: string, extracted: Severity, mentioned: boolean, start: Severity | null = null, judge: Severity = "SEV1") {
+    const extraction = { changes: [{ message: 0, operation: { type: "severity", severity: extracted } }], replies: [] };
+    const ai = fakeWorkersAI([{ text: JSON.stringify(extraction) }], {}, () => said(judge));
+    const add = vi.spyOn(Outbox.prototype, "add");
+    const replies = () => add.mock.calls.flatMap(([channel, event]) => (channel === "slack" && event.type === "channel_reply" ? [event] : []));
+    const { id, stub } = await setupSlack(start);
+    const message = slack(1, text, mentioned);
+    await stub.receiveInbound([message]);
+    await finishSlackBatch(stub);
+    /** The one "Not recorded" reply a mentioned person gets for `level`. */
+    const notice = (level: Severity) => [{
+      type: "channel_reply",
+      threadTs: message.slack!.threadTs,
+      text: expect.stringContaining(`Not recorded, since your message doesn't say to: set the severity to ${level}`),
+    }];
+    return { id, ai, replies, notice };
+  }
+
   it.each<{ text: string; extracted: Severity; mentioned: boolean; after: Severity | null }>([
     { text: "sev1 -> sev2", extracted: "SEV1", mentioned: false, after: null },
     { text: "sev1 -> sev2", extracted: "SEV2", mentioned: false, after: "SEV2" },
@@ -72,21 +95,32 @@ describe("severity phrases in Slack (#13)", () => {
     { text: "Moving this to SEV0", extracted: "SEV1", mentioned: false, after: null },
     { text: "Moving this to SEV0", extracted: "SEV1", mentioned: true, after: null },
   ])("$text extracted as $extracted (mentioned: $mentioned) leaves $after", async ({ text, extracted, mentioned, after }) => {
-    const extraction = { changes: [{ message: 0, operation: { type: "severity", severity: extracted } }], replies: [] };
-    const ai = fakeWorkersAI([{ text: JSON.stringify(extraction) }], {}, () => said("SEV1"));
-    const add = vi.spyOn(Outbox.prototype, "add");
-    const replies = () => add.mock.calls.flatMap(([channel, event]) => (channel === "slack" && event.type === "channel_reply" ? [event] : []));
-    const { id, stub } = await setupSlack();
-    const message = slack(1, text, mentioned);
-
-    await stub.receiveInbound([message]);
-    await finishSlackBatch(stub);
+    const { id, ai, replies, notice } = await extractOnSlack(text, extracted, mentioned);
 
     expect((await record(id)).severity).toBe(after);
     expect(ai.judged).toEqual([]);
-    const notice = "Not recorded, since your message doesn't say to: set the severity to SEV1";
-    expect(replies()).toEqual(
-      mentioned ? [{ type: "channel_reply", threadTs: message.slack!.threadTs, text: expect.stringContaining(notice) }] : [],
-    );
+    expect(replies()).toEqual(mentioned ? notice("SEV1") : []);
+  });
+
+  // Beside the level the rules find (SEV1 here), a level the message never names still goes to the
+  // judge, which can find it in the message or refuse it.
+  it.each<{ judge: Severity; mentioned: boolean; after: Severity | null }>([
+    { judge: "SEV2", mentioned: false, after: "SEV2" },
+    { judge: "SEV1", mentioned: true, after: null },
+  ])("asks the judge about an unnamed level beside a stated one, which reports $judge", async ({ judge, mentioned, after }) => {
+    const text = "It's like the SEV1 last week";
+    const { id, ai, replies, notice } = await extractOnSlack(text, "SEV2", mentioned, null, judge);
+
+    expect((await record(id)).severity).toBe(after);
+    expect(ai.judged).toEqual([severityQuestion(text, "not set")]);
+    expect(replies()).toEqual(mentioned ? notice("SEV2") : []);
+  });
+
+  it("sends no notice for a named level the record already holds", async () => {
+    const { id, ai, replies } = await extractOnSlack("sev1 -> sev2", "SEV1", true, "SEV1");
+
+    expect((await record(id)).severity).toBe("SEV1");
+    expect(ai.judged).toEqual([]);
+    expect(replies()).toEqual([]);
   });
 });

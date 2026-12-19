@@ -1907,7 +1907,7 @@ export class IncidentAgent extends Agent<Env, Incident> {
         let outcome: JudgeOutcome = "apply";
         const stated = severitiesStated(message.text, "");
         if (!(stated.kind === "level" && stated.level === severity)) {
-          // An unclear message, or a level it names that the rules set aside (a change's old
+          // An unclear message, or beside a stated level another level it names (a change's old
           // level), ends here with no judge, as in set_severity (#13). A person who mentioned the
           // Guide still hears that it wasn't recorded.
           if (stated.kind === "unclear" || (stated.kind === "level" && severitiesNamed(message.text, "").includes(severity))) {
@@ -2586,7 +2586,7 @@ type SlackHeard = {
   judge: (ask: JudgeAsk) => Promise<JudgeOutcome>;
   /** Changes held for confirmation, which may be replaced later in the batch. */
   held: { id: string; summary: string }[];
-  /** Changes the judge found the message doesn't state. */
+  /** Changes the judge, or the severity rules without it, found the message doesn't state. */
   asked: Set<string>;
 };
 
