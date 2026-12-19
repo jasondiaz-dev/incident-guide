@@ -99,7 +99,7 @@ describe("findChanges", () => {
         kind: "deploy",
         ref: "PR #48",
         title: "checkout: lower payment provider timeout to 2s",
-        url: "https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/changes/fixture.ts#pr-48",
+        url: "https://github.com/jasondiaz-dev/incident-guide/blob/main/src/worker/changes/fixture.ts#pr-48",
         at: new Date(T - 2 * 60_000).toISOString(),
         score: 0.98,
         reason: "reason for PR #48",
@@ -115,7 +115,7 @@ describe("findChanges", () => {
         kind: "commit",
         ref: "commit 3f9a2c1",
         title: "Add cart item count to /health",
-        url: "https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/changes/fixture.ts#commit-3f9a2c1",
+        url: "https://github.com/jasondiaz-dev/incident-guide/blob/main/src/worker/changes/fixture.ts#commit-3f9a2c1",
         at: new Date(T - 50 * 60_000).toISOString(),
         score: 0.48,
         reason: "reason for commit 3f9a2c1",
@@ -293,7 +293,7 @@ const measured: Incident = { ...incident, startedAt: new Date(T + 4 * 60_000).to
  */
 function workerChanges(faultMs: number): ChangeCandidate[] {
   const at = (minutes: number) => new Date(faultMs + minutes * 60_000).toISOString();
-  const deployments = "https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/signals/fixtures/checkout-5xx.json";
+  const deployments = "https://github.com/jasondiaz-dev/incident-guide/blob/main/src/worker/signals/fixtures/checkout-5xx.json";
   const deploy = (minutes: number, version: string, number: number, title: string, sha?: string): ChangeCandidate => ({
     repo: WORKER,
     kind: "deploy",
@@ -430,7 +430,7 @@ describe("findChanges with Cloudflare", () => {
       { source: "github", where: "acme/checkout", kind: "deploy", ref: "PR #48", at: new Date(T - 2 * 60_000).toISOString(), score: 0.98, simulated: true },
       { source: "github", where: "acme/checkout", kind: "commit", ref: "commit 3f9a2c1", at: new Date(T - 50 * 60_000).toISOString(), score: 0.48, simulated: true },
     ]);
-    expect(result.found[0]!.url).toBe("https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/changes/fixture.ts#pr-48");
+    expect(result.found[0]!.url).toBe("https://github.com/jasondiaz-dev/incident-guide/blob/main/src/worker/changes/fixture.ts#pr-48");
     // PR #48 carries the Worker version, and there is no separate "deploy 7f3a9c1".
     expect(seen[0]![0]).toMatchObject({ ref: "PR #48", workerVersion: V42, versionNumber: 42 });
     // And the version live before that deployment, read from before the window (#63).
@@ -465,7 +465,7 @@ describe("findChanges with Cloudflare", () => {
         kind: "deploy",
         ref: "deploy 7f3a9c1",
         title: "Deployed version 42 of acme-checkout: checkout: lower payment provider timeout to 2s (#48)",
-        url: "https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/signals/fixtures/checkout-5xx.json#deployment-42",
+        url: "https://github.com/jasondiaz-dev/incident-guide/blob/main/src/worker/signals/fixtures/checkout-5xx.json#deployment-42",
         at: new Date(T - 2 * 60_000).toISOString(),
         score: 0.98,
         reason: "reason for deploy 7f3a9c1",
