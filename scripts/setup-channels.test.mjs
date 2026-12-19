@@ -50,6 +50,10 @@ test("refuses an address that isn't an http or https URL", () => {
 
 test("uploadSecrets runs wrangler with --name and pipes the secrets in", async () => {
   const dir = mkdtempSync(join(tmpdir(), "setup-channels-"));
+  // If uploadSecrets ever ignored the fake and ran the real Wrangler, this dummy token stops it at
+  // sign-in, and the made-up Worker and setting names keep it away from anything real.
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  process.env.CLOUDFLARE_API_TOKEN = "not-a-real-token";
   try {
     const record = join(dir, "record.json");
     const fake = join(dir, "fake-wrangler.mjs");
@@ -61,12 +65,14 @@ process.stdin.on("data", (chunk) => (body += chunk));
 process.stdin.on("end", () => writeFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), body })));
 `,
     );
-    const secrets = { SLACK_SIGNING_SECRET: "a".repeat(32), JIRA_BASE_URL: "https://x.atlassian.net" };
-    assert.equal(await uploadSecrets(secrets, "incident-guide", fake), true);
+    const secrets = { TEST_ONLY_A: "a".repeat(32), TEST_ONLY_B: "https://x.example" };
+    assert.equal(await uploadSecrets(secrets, "setup-channels-test-only", fake), true);
     const { argv, body } = JSON.parse(readFileSync(record, "utf8"));
-    assert.deepEqual(argv, ["secret", "bulk", "--name", "incident-guide"]);
+    assert.deepEqual(argv, ["secret", "bulk", "--name", "setup-channels-test-only"]);
     assert.deepEqual(JSON.parse(body), secrets);
   } finally {
+    if (token === undefined) delete process.env.CLOUDFLARE_API_TOKEN;
+    else process.env.CLOUDFLARE_API_TOKEN = token;
     rmSync(dir, { recursive: true, force: true });
   }
 });
