@@ -230,9 +230,19 @@ export function urlWorkerProblem(url, worker) {
   } catch {
     return "";
   }
-  const parts = host.split(".");
+  const parts = host.replace(/\.$/, "").split(".");
   if (parts.length !== 4 || parts.slice(2).join(".") !== "workers.dev" || parts[0] === worker.toLowerCase()) return "";
-  return "This checkout's wrangler.jsonc names the Worker " + worker + ", but " + url + " is the Worker " + parts[0] + ". Pull main so the names match, or give the URL of " + worker + ".";
+  return "This checkout's wrangler.jsonc names the Worker " + worker + ", but " + url + " is the Worker " + parts[0] + ". If this checkout is out of date, use one of the latest main; otherwise give the URL of " + worker + ".";
+}
+
+// What is wrong with the address itself ("" when it is an http or https URL).
+export function urlProblem(url) {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:" ? "" : `${url} isn't an http or https address`;
+  } catch {
+    return `${url} isn't a valid address`;
+  }
 }
 
 // The arguments for `wrangler secret bulk`, aimed at one Worker by name.
@@ -263,6 +273,13 @@ async function main() {
   }
   if (!url) {
     out("FIX", "Give the deployed app's address: npm run setup:channels -- --url https://<app>");
+    process.exitCode = 1;
+    return;
+  }
+
+  const badUrl = urlProblem(url);
+  if (badUrl) {
+    out("FIX", badUrl);
     process.exitCode = 1;
     return;
   }

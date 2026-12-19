@@ -109,15 +109,17 @@ At the end it lists the settings it has and asks before uploading them, in one g
 
 ### Moving to a new address
 
-`setup:channels` sends the secrets to the Worker that `wrangler.jsonc` names (it passes `--name`), and refuses a workers.dev `--url` whose first label is a different Worker. To move the app to a new Worker, in this order:
+From this version on, `setup:channels` sends the secrets to the Worker that `wrangler.jsonc` names (it passes `--name`), and refuses a workers.dev `--url` whose first label is a different Worker. An older checkout's `setup:channels` has no such check. First resolve or delete the incidents still open on the old address: once Slack and Jira point at the new Worker, replies to old incidents are ignored there, while the old Worker keeps posting until it is retired. Then, in this order:
 
-1. Pull main, so `wrangler.jsonc` names the new Worker.
+1. Use a checkout of the latest main. Its `wrangler.jsonc` says `"name": "incident-guide"`. If `git pull` refuses because of local changes, don't commit or discard them. Make a fresh checkout instead: `git fetch origin`, then `git worktree add <dir> origin/main`, then `npm ci` in it.
 2. Open the new URL and copy its workspace id. The new address has its own browser storage, so the id is new.
-3. Run `npm run setup:channels -- --url <new>`. In Jira, edit the existing webhook with the new URL and a new secret, because Jira won't show the old one.
-4. Put the Cloudflare read secrets (`CLOUDFLARE_READ_TOKEN`, `CLOUDFLARE_READ_ACCOUNT_ID`, `CLOUDFLARE_WORKERS`) with `npx wrangler secret put NAME --name <worker>`.
-5. In the existing Slack app, change the Event Subscriptions Request URL to the new `/webhooks/slack`, only after the new Worker has `SLACK_SIGNING_SECRET`. Pasting the updated manifest under App Manifest also works.
-6. Run `npm run check:channels -- --ask --url <new>`.
-7. Retire the old Worker. Until then, incidents still open on it can keep posting reminders to Slack and Jira.
+3. Run `npm run setup:channels -- --url <new>`. Before pasting anything, check its first line reads "...secrets of the Worker incident-guide, which <url> serves". If it says "of the Worker at <url>", the checkout is older than this change and would upload to the old Worker: stop.
+   - The new Worker starts with no secrets, so give every value, because Enter leaves a setting unset. Values shown only once (tokens) can't be copied from the old Worker, so make new ones. `npx wrangler secret list --name cf-ai-incident-guide` lists the old Worker's setting names.
+   - It asks for the Cloudflare read settings after GitHub. If you skip them, put them later with `npx wrangler secret put NAME --name incident-guide`. It doesn't ask for `CHANGE_WINDOW_HOURS`: if the old Worker had it, put it the same way.
+   - In Jira, edit the existing webhook, set the URL and use Change secret to paste the new one (Jira won't show the old one). Then finish the run and answer y at the upload soon after, because Jira deliveries fail until the secrets are on the new Worker.
+4. In the existing Slack app, change the Event Subscriptions Request URL to the new `/webhooks/slack`, only after the new Worker has `SLACK_SIGNING_SECRET`, and press Save Changes once it says Verified. Pasting the updated manifest under App Manifest also works.
+5. Run `npm run check:channels -- --ask --url <new>`.
+6. Retire the old Worker with `npx wrangler delete cf-ai-incident-guide`, or in the dashboard under Workers & Pages. Always name it, and check that Wrangler's question names cf-ai-incident-guide: a bare `npx wrangler delete` reads `wrangler.jsonc` and would delete the new Worker. This deletes the incidents stored on it. Then run `npx wrangler workflows list`. If incident-guide-open or incident-guide-postmortem remain, run `npx wrangler workflows delete <name>` for each.
 
 ## 6. Checking it
 

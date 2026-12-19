@@ -45,8 +45,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["IncidentAgent", "TeamAgent"] }],
 
   // The Workflows are named incident-open and incident-postmortem, not after the Worker, because
-  // the retired cf-ai-incident-guide Worker owned incident-guide-open and incident-guide-postmortem,
-  // and Workflow names are unique per account.
+  // cf-ai-incident-guide (being retired, #82) owns incident-guide-open and incident-guide-postmortem
+  // until it and its Workflows are deleted, and Workflow names are unique per account.
   "workflows": [
     {
       "name": "incident-open",
