@@ -10,7 +10,7 @@ import type { CloudflareTarget, DashboardLinks } from "./types";
 
 /** The recorded stand-in's fixture, which simulated links point at. */
 export const SIMULATED_FIXTURE_URL =
-  "https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/signals/fixtures/checkout-5xx.json";
+  "https://github.com/jasondiaz-dev/incident-guide/blob/main/src/worker/signals/fixtures/checkout-5xx.json";
 
 export function dashboardLinks(target: CloudflareTarget): DashboardLinks {
   if (target.source === "simulated") {

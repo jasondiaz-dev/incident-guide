@@ -11,7 +11,7 @@ import type { ChangeCandidate, ChangeSource, RawChanges } from "./types";
 export const SIMULATED_SERVICE = "checkout";
 export const SIMULATED_REPOSITORY = "acme/checkout";
 
-const FIXTURE_URL = "https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/changes/fixture.ts";
+const FIXTURE_URL = "https://github.com/jasondiaz-dev/incident-guide/blob/main/src/worker/changes/fixture.ts";
 
 /** One recorded change, `minutes` after the start (negative: before it). */
 type Recorded =

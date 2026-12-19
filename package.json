@@ -1,9 +1,9 @@
 {
-  "name": "cf-ai-incident-guide",
+  "name": "incident-guide",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Incident Guide: an AI teammate for incident response, built on Cloudflare Workers AI, Agents and Workflows.",
+  "description": "Incident Guide: an AI teammate for whoever is running an outage.",
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
@@ -20,7 +20,7 @@
     "setup:channels": "node scripts/setup-channels.mjs",
     "dev:channels": "node scripts/dev-channels.mjs",
     "test": "vitest run && npm run test:scripts",
-    "test:scripts": "node --test scripts/check-cloudflare.test.mjs"
+    "test:scripts": "node --test scripts/check-cloudflare.test.mjs scripts/setup-channels.test.mjs"
   },
   "engines": {
     "node": ">=22.12"

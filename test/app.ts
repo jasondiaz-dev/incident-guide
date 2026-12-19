@@ -194,7 +194,7 @@ export async function settled(id: string): Promise<IncidentSnapshot["state"]> {
  */
 export function sampleSuspects(startedAt: string): SuspectedChange[] {
   const at = (minutes: number) => new Date(Date.parse(startedAt) + minutes * 60_000).toISOString();
-  const fixture = "https://github.com/tacomaboy/cf_ai_incident_guide/blob/main/src/worker/changes/fixture.ts";
+  const fixture = "https://github.com/jasondiaz-dev/incident-guide/blob/main/src/worker/changes/fixture.ts";
   const common = { source: "github", where: "acme/checkout", status: "suspected", simulated: true } as const;
   return [
     {

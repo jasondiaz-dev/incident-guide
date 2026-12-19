@@ -8,7 +8,7 @@
 # id, such as after clearing the local app's storage, gives a different secret. Never put the
 # deployed app's values here.
 # Production: `npm run setup:channels -- --url <app>` sets the Slack, Jira, GitHub and Cloudflare ones, checking
-# each; any one can also be set with `npx wrangler secret put NAME`.
+# each; any one can also be set with `npx wrangler secret put NAME --name incident-guide`.
 #
 # Every integration is optional. Leave a channel's values blank and a simulated adapter
 # stands in for it (see "Demo environment" in docs/DESIGN.md).

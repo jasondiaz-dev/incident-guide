@@ -1,6 +1,6 @@
 # Demo environment: Slack, Jira, GitHub (#18, #17), Cloudflare (#19) and the demo service (#20)
 
-How to set up the Slack workspace and Jira site the demo runs against, and the read-only GitHub token it looks for recent changes with, so they can be rebuilt from scratch. Nothing here is committed: secrets go in `.dev.vars` for local development and `npx wrangler secret put NAME` for the deployed app. Every name is listed in [`.dev.vars.example`](../.dev.vars.example).
+How to set up the Slack workspace and Jira site the demo runs against, and the read-only GitHub token it looks for recent changes with, so they can be rebuilt from scratch. Nothing here is committed: secrets go in `.dev.vars` for local development and `npx wrangler secret put NAME --name incident-guide` for the deployed app. Every name is listed in [`.dev.vars.example`](../.dev.vars.example).
 
 **What works once this is done.** Opening a new incident creates a Jira issue and a Slack channel in the connected workspace, with links between the web view, Jira and Slack. The Guide pins the Slack kickoff, mirrors Slack messages and Jira comments to the web feed, and posts important updates. The Jira issue tracks status and priority. With GitHub connected, the Guide lists the affected service's recent changes worth a look, read from its repositories. When the incident resolves, Jira receives the markdown postmortem and linked follow-up tasks.
 
@@ -16,12 +16,12 @@ copy(localStorage.getItem("incident-guide.workspace"))
 
 It copies the id to the clipboard: 36 characters, such as `3f2b8a6c-1d4e-4f5a-9b7c-2e8d6a4f1c3b`, without the quotes the console shows around it.
 
-Use the id from the deployed app (https://cf-ai-incident-guide.jmdiaz.workers.dev) for the deployed secrets. `localhost` has storage of its own, so local development has a different id; that one goes in `.dev.vars`.
+Use the id from the deployed app (https://incident-guide.jmdiaz.workers.dev) for the deployed secrets. `localhost` has storage of its own, so local development has a different id; that one goes in `.dev.vars`.
 
 ## 2. Slack
 
 1. **Workspace.** Create a free Slack workspace for the demo (for example "Incident Guide Demo"). The Free plan allows up to 10 apps and keeps 90 days of history, which is plenty.
-2. **App.** At https://api.slack.com/apps choose **Create New App**, then **From a manifest**, pick the demo workspace and paste [`slack-app-manifest.yaml`](slack-app-manifest.yaml). It sets the bot user, the scopes below, and the Events API subscription to `https://cf-ai-incident-guide.jmdiaz.workers.dev/webhooks/slack`.
+2. **App.** At https://api.slack.com/apps choose **Create New App**, then **From a manifest**, pick the demo workspace and paste [`slack-app-manifest.yaml`](slack-app-manifest.yaml). It sets the bot user, the scopes below, and the Events API subscription to `https://incident-guide.jmdiaz.workers.dev/webhooks/slack`.
 3. **Install it** to the workspace (**Install App**), and allow the permissions it asks for. Slack offers **Create and Install** as one button, but when the demo app was made (2026-12-03) it only created the app: if **Basic Information** says the app has 0 authed users, install it from **Install App**. Copy the **Bot User OAuth Token** (`xoxb-…`): that is `SLACK_BOT_TOKEN`. Until step 6, **Event Subscriptions** shows "Your URL didn't respond": the Worker turns that check away until it has the signing secret.
 4. **Signing secret.** Under **Basic Information > App Credentials**, copy the **Signing Secret**: that is `SLACK_SIGNING_SECRET`.
 5. **Give the deployed app its secrets** with `npm run setup:channels` (section 5), which asks for `CHANNELS_WORKSPACE`, `SLACK_SIGNING_SECRET`, `SLACK_BOT_TOKEN` and optional `SLACK_RESPONDER_EMAILS`. Press Enter at the Jira questions to leave Jira for later. **Signing Secret** is in Basic Information, below **Client Secret**. Slack's Request URL check in step 6 verifies that you used the Signing Secret.
@@ -31,7 +31,7 @@ Use the id from the deployed app (https://cf-ai-incident-guide.jmdiaz.workers.de
    - **Invite them** from the workspace's **Invite people** (or **Add coworkers**), then open each invitation email and join, leaving the password and any code to Slack's own pages.
    - **Display names** are what the Guide shows and matches, e.g. "Priya Shah", "Sam Lee" and "Alex Kim". Names are identities in this demo (#37), so give each a different one.
    - **Acting as one** needs its own sign-in: a separate Chrome profile or a private window per responder, since one browser session holds one account per workspace.
-   - **Automatic channel invites.** Set `SLACK_RESPONDER_EMAILS` to the comma-separated email addresses those members use in Slack to invite the configured responders when the channel opens. Run `npm run setup:channels` again to supply the list after the accounts have joined, or set it with `npx wrangler secret put SLACK_RESPONDER_EMAILS`. Other workspace members can join through the shared incident portal. [Portal membership](#7-joining-an-incident-from-the-portal)
+   - **Automatic channel invites.** Set `SLACK_RESPONDER_EMAILS` to the comma-separated email addresses those members use in Slack to invite the configured responders when the channel opens. Run `npm run setup:channels` again to supply the list after the accounts have joined, or set it with `npx wrangler secret put SLACK_RESPONDER_EMAILS --name incident-guide`. Other workspace members can join through the shared incident portal. [Portal membership](#7-joining-an-incident-from-the-portal)
 
 | Bot scope | What the Guide uses it for |
 |---|---|
@@ -66,7 +66,7 @@ If you change the scopes in **OAuth & Permissions**, reinstall the app to grant 
    You can use your own account instead, and the demo does (decided 2026-12-03): no extra account or seat to look after. The cost is that the Guide then ignores your own changes in Jira too, so only other people's changes there reach it.
 4. **API token.** Signed in as the integration user, create an API token at https://id.atlassian.com/manage-profile/security/api-tokens. Use a token without scopes: the Guide calls the site's own address with the account's email and token (basic auth), and scoped tokens need a different address. The token is `JIRA_API_TOKEN`, and the account's email is `JIRA_EMAIL`. Atlassian shows a token only once, so make it just before step 5; if it's lost, make another and revoke the old one.
 5. **Secrets, account id and webhook.** Run `npm run setup:channels` (section 5). It signs in with the address, email and token, which also gives it the account's id (`JIRA_ACCOUNT_ID`), and checks the project. Then it makes the webhook's secret (`JIRA_WEBHOOK_SECRET`), copies it to your clipboard, and waits while you create the webhook: as a Jira admin, open **Settings > System > WebHooks** and create one with
-   - **URL:** `https://cf-ai-incident-guide.jmdiaz.workers.dev/webhooks/jira`
+   - **URL:** `https://incident-guide.jmdiaz.workers.dev/webhooks/jira`
    - **Secret:** paste the one on your clipboard. Jira won't show it again after saving.
    - **Issues (JQL):** `project = INC`
    - **Events:** issue **updated**, and comment **created**
@@ -100,17 +100,31 @@ The dev server's output shows one line per webhook. If Slack says the Request UR
 ## 5. Giving the deployed app its secrets
 
 ```sh
-npm run setup:channels -- --url https://cf-ai-incident-guide.jmdiaz.workers.dev
+npm run setup:channels -- --url https://incident-guide.jmdiaz.workers.dev
 ```
 
 It asks for each value in turn, says where to find it, and checks it straight away: the workspace id's shape, the signing secret's shape, the bot token and its scopes with Slack, the Jira values by signing in and reading the project, and the GitHub token and repositories by reading them (section 8). A wrong value is asked for again. Secrets don't show as you paste them, only their length afterwards. Enter alone skips a value and leaves the deployed one as it is, so you can run it once for Slack and again for Jira.
 
-At the end it lists the settings it has and asks before uploading them, in one go with `wrangler secret bulk`. The values are piped to Wrangler and never written to disk: don't keep the deployed values in a file either. Then it checks that the webhook routes are live. Wrangler can't show a secret once it is put, so to change one, run the setup again (or `npx wrangler secret put NAME`).
+At the end it lists the settings it has and asks before uploading them, in one go with `wrangler secret bulk`. The values are piped to Wrangler and never written to disk: don't keep the deployed values in a file either. Then it checks that the webhook routes are live. Wrangler can't show a secret once it is put, so to change one, run the setup again (or `npx wrangler secret put NAME --name incident-guide`).
+
+### Moving to a new address
+
+From this version on, `setup:channels` sends the secrets to the Worker that `wrangler.jsonc` names (it passes `--name`), and refuses a workers.dev `--url` whose first label is a different Worker. An older checkout's `setup:channels` has no such check. First resolve or delete the incidents still open on the old address: once Slack and Jira point at the new Worker, replies to old incidents are ignored there, while the old Worker keeps posting until it is retired. Then, in this order:
+
+1. Use a checkout of the latest main. Its `wrangler.jsonc` says `"name": "incident-guide"`. If `git pull` refuses because of local changes, don't commit or discard them. Make a fresh checkout instead: `git fetch origin`, then `git worktree add <dir> origin/main`, then `npm ci` in it.
+2. Open the new URL and copy its workspace id. The new address has its own browser storage, so the id is new.
+3. Run `npm run setup:channels -- --url <new>`. Before pasting anything, check its first line reads "...secrets of the Worker incident-guide, which <url> serves". If it says "of the Worker at <url>", the checkout is older than this change and would upload to the old Worker: stop.
+   - The new Worker starts with no secrets, so give every value, because Enter leaves a setting unset. The Jira, GitHub and Cloudflare read tokens are shown only once and can't be copied from the old Worker, so make new ones (Slack's values can be copied again from the Slack app). `npx wrangler secret list --name cf-ai-incident-guide` lists the old Worker's setting names.
+   - It asks for the Cloudflare read settings after GitHub. If you skip them, put them later with `npx wrangler secret put NAME --name incident-guide`. It doesn't ask for `CHANGE_WINDOW_HOURS`: if the old Worker had it, put it the same way.
+   - In Jira, edit the existing webhook, set the URL and use Change secret to paste the new one (Jira won't show the old one). Then finish the run and answer y at the upload soon after, because Jira deliveries fail until the secrets are on the new Worker.
+4. In the existing Slack app, change the Event Subscriptions Request URL to the new `/webhooks/slack`, only after the new Worker has `SLACK_SIGNING_SECRET`, and press Save Changes once it says Verified. Pasting the updated manifest under App Manifest also works.
+5. Run `npm run check:channels -- --ask --url <new>`.
+6. Retire the old Worker with `npx wrangler delete cf-ai-incident-guide`, or in the dashboard under Workers & Pages. Always name it, and check that Wrangler's question names cf-ai-incident-guide: a bare `npx wrangler delete` reads `wrangler.jsonc` and would delete the new Worker. This deletes the incidents stored on it. Then run `npx wrangler workflows list`. If incident-guide-open or incident-guide-postmortem remain, run `npx wrangler workflows delete <name>` for each. Then revoke the old Jira, GitHub and Cloudflare tokens.
 
 ## 6. Checking it
 
 ```sh
-npm run check:channels -- --ask --url https://cf-ai-incident-guide.jmdiaz.workers.dev
+npm run check:channels -- --ask --url https://incident-guide.jmdiaz.workers.dev
 npm run check:channels
 ```
 
@@ -152,7 +166,7 @@ Until this is set up, and always for workspaces other than `CHANNELS_WORKSPACE`,
    GitHub shows the token (`github_pat_…`) once: that is `GITHUB_TOKEN`. A classic token (`ghp_…`) is refused, because it can't be limited this way.
 2. **Check the permissions in GitHub.** Open the token from **Fine-grained tokens** and check that it lists those four permissions as Read-only and nothing else. GitHub has no API that lists a token's permissions, so this page is the only place to see them.
 3. **Map the services.** `GITHUB_REPOSITORIES` says which repositories each service lives in, for example `checkout=acme/checkout; payments=acme/payments,acme/platform:services/payments`. Service names are the record's, so `Checkout API` is `checkout-api`. A service has at most two repositories, and `:path` limits a shared repository to the service's folder. `CHANGE_WINDOW_HOURS` (1 to 168, default 24) sets how far back from the start the Guide looks.
-4. **Set them.** For the deployed app, `npm run setup:channels` (section 5) asks for `GITHUB_TOKEN` and `GITHUB_REPOSITORIES` after Jira, in hidden prompts. It refuses a classic token and reads every repository with the token before anything is uploaded. You can also set each with `npx wrangler secret put NAME`. For local development, put them in `.dev.vars`, or set them in the terminal's environment before `npm run dev:channels`, which passes them to the dev server.
+4. **Set them.** For the deployed app, `npm run setup:channels` (section 5) asks for `GITHUB_TOKEN` and `GITHUB_REPOSITORIES` after Jira, in hidden prompts. It refuses a classic token and reads every repository with the token before anything is uploaded. You can also set each with `npx wrangler secret put NAME --name incident-guide`. For local development, put them in `.dev.vars`, or set them in the terminal's environment before `npm run dev:channels`, which passes them to the dev server.
 5. **Check them.**
 
    ```sh
@@ -182,12 +196,12 @@ The Guide reads Worker request and error counts, Workers Logs, deployments and a
 
 ## 10. The demo service (#20)
 
-The Guide needs a real problem to find, so the demo has its own service: `acme-checkout`, a small Worker in a private GitHub repository ([tacomaboy/acme-checkout](https://github.com/tacomaboy/acme-checkout)), a traffic generator that keeps requests flowing, and a fault that one command switches on and another switches off. Everything is committed in that repository, so it can be rebuilt on any Cloudflare account.
+The Guide needs a real problem to find, so the demo has its own service: `acme-checkout`, a small Worker in a private GitHub repository ([jasondiaz-dev/acme-checkout](https://github.com/jasondiaz-dev/acme-checkout)), a traffic generator that keeps requests flowing, and a fault that one command switches on and another switches off. Everything is committed in that repository, so it can be rebuilt on any Cloudflare account.
 
 **1. The service.** `GET /health`, `GET /cart?id=<cartId>` and `POST /checkout` (`{ "cartId": "..." }`). The checkout calls a simulated payment gateway with a 2 second timeout. The repository has an eight-commit history from three made-up authors, and Workers Logs is on (`observability` in `wrangler.jsonc`, with every request logged). To deploy it:
 
 ```sh
-git clone https://github.com/tacomaboy/acme-checkout
+git clone https://github.com/jasondiaz-dev/acme-checkout
 cd acme-checkout
 npm install
 npx wrangler login    # once
@@ -219,7 +233,7 @@ npm run demo:fix
 
 **4. Connect the Guide.** For the connected workspace:
 
-- `GITHUB_REPOSITORIES`: `checkout=tacomaboy/acme-checkout`, with a fine-grained token limited to that repository (section 8).
+- `GITHUB_REPOSITORIES`: `checkout=jasondiaz-dev/acme-checkout`, with a fine-grained token limited to that repository (section 8).
 - `CLOUDFLARE_WORKERS`: `checkout=acme-checkout`, with the read token from section 9.
 
 **5. Dashboard views the Guide links to.** Replace nothing: these redirect to your account.

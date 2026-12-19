@@ -333,7 +333,7 @@ describe("gatewayModel (#13)", () => {
     - that the Claude judge stays off the gateway;
     - how the one-helper rule is enforced: the per-path unit test, the boundary test (`gateway-boundary.test.ts`), and the Workers fake, which fails any test whose model call lacks `incident-guide`'s options (Task 3).
   - **README.md:**
-    - **"How it uses Cloudflare", LLM row:** add "Every model call goes through the AI Gateway `incident-guide`, tagged by the prompt it serves, with request and response bodies kept out of its logs", and add #13 to the row's issues.
+    - **"How it's built", LLM row:** add "Every model call goes through the AI Gateway `incident-guide`, tagged by the prompt it serves, with request and response bodies kept out of its logs", and add #13 to the row's issues.
     - **"Run it locally":** after `npx wrangler login`, say to create an AI Gateway named `incident-guide` once in the account (AI > AI Gateway > Create Gateway). Every model call goes through it, and Cloudflare creates only the `default` gateway by itself.
     - **"Deploy":** the first deploy doesn't create the gateway, so create it first.
   - **REFERENCE.md:** in the project layout's `src/worker/llm/` row, add "the AI Gateway helper (`gateway.ts`)".
@@ -534,7 +534,7 @@ describe("gatewayModel (#13)", () => {
   - Vitest shows the baseline plus the new tests, all passing;
   - node:test shows the baseline plus the new `evalRunId` tests, all passing.
 - [ ] Repeat Task 4 Step 6. Run `npm run judge:cases`, then `git diff --exit-code -- src/worker/llm/judge-eval/cases.json src/worker/llm/judge-eval/suspect-lists.json`. Expected: no output.
-- [ ] Run `grep -rl "Reply with the single word OK" dist`. Expected: no output, because `gateway-paths.ts` didn't reach the bundle. Then `grep -c "cf-aig-collect-log-payload" dist/cf_ai_incident_guide/index.js`. Expected: at least `1`, so the helper reached the Worker bundle. (It is `0` before this pull request. `incident-guide` alone would prove nothing, because the Workflow names already put it in the bundle.) `git status --short` is empty.
+- [ ] Run `grep -rl "Reply with the single word OK" dist`. Expected: no output, because `gateway-paths.ts` didn't reach the bundle. Then `grep -c "cf-aig-collect-log-payload" dist/incident_guide/index.js`. Expected: at least `1`, so the helper reached the Worker bundle. (It is `0` before this pull request. `incident-guide` alone would prove nothing, because the Workflow names already put it in the bundle.) `git status --short` is empty.
 - [ ] Don't push. The main session takes it from here.
 
 ---

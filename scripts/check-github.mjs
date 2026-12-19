@@ -22,7 +22,7 @@ import { UUID_PATTERN, buildEnv, createPrompter, fixesSoFar, heading, out, parse
 const GITHUB_API = "https://api.github.com";
 // The same API version and User-Agent as the Worker's client (src/worker/changes/github.ts).
 const GITHUB_API_VERSION = "2022-11-28";
-const USER_AGENT = "cf-ai-incident-guide";
+const USER_AGENT = "incident-guide";
 const TIMEOUT_MS = 10_000;
 // The fine-grained token's repository permissions the Guide needs, each set to Read-only
 // (checked against docs.github.com, "Permissions required for fine-grained personal access

@@ -52,6 +52,10 @@ it.each([
   ["## Summary\nCheckout failed after a deploy. No action items were recorded. The rollback fixed it.", "## Summary\nCheckout failed after a deploy. The rollback fixed it."],
   ["## What went well\n1. Quick rollback.\n2. Follow-up work was agreed on.", "## What went well\n1. Quick rollback."],
   ["## Summary\nA follow-up deploy restored the timeout.", "## Summary\nA follow-up deploy restored the timeout."],
+  // A section the model left empty, or a heading followed by a subheading, stays as written.
+  ["## Root cause and contributing factors\n### Contributing factors\n- Timeout lowered.\n## What went well", "## Root cause and contributing factors\n### Contributing factors\n- Timeout lowered.\n## What went well"],
+  // The wrapped rest of a dropped item goes with it.
+  ["## What could be better\n- Detection was slow.\n- There are no action items\n  listed for the future.\n- Paging was late.", "## What could be better\n- Detection was slow.\n- Paging was late."],
   ["## What could be better\n* Action-items weren't assigned owners.\n## Impact\nNot recorded.", "## What could be better\nNot recorded.\n## Impact\nNot recorded."],
 ])("removes action-item talk from the analysis: %j", (input, expected) => {
   expect(withoutActionItemTalk(input)).toBe(expected);

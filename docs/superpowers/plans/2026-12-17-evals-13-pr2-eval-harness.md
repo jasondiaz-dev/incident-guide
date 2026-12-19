@@ -95,7 +95,7 @@
 - Implementers never read `.dev.vars` or any credentials file and never print a token or account id. They make no model calls: no `npm run record:*` without `--dry`, no Workers AI or Anthropic calls, and no wrangler command that reaches the account. Live runs and threshold setting are main-session and user steps (see "Main-session and user steps").
 - Never edit `PROMPTS.md`.
 - Commit named paths only: `git add -- <paths>`, then `git commit -m "<subject>" -m "Refs #13" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- <paths>`. Never `git commit -a`, never stash, never switch branches inside a worktree.
-- Each pull request updates `docs/DESIGN.md` and `README.md` where behaviour changes. 2b updates the README requirements table ("How it uses Cloudflare").
+- Each pull request updates `docs/DESIGN.md` and `README.md` where behaviour changes. 2b updates the README requirements table ("How it's built").
 
 ## Review Focus
 
@@ -1327,7 +1327,7 @@ Grade only the reply's wording against each criterion. Code separately checks th
 - [ ] **Step 2: Bundle check.** Run `npm run build`, then `grep -rlE "anthropic-ai|api\.anthropic\.com|chat-eval" dist`. Expected: no output.
 - [ ] **Step 3: Docs.**
   - **README.md:**
-    - **"How it uses Cloudflare", LLM row:** add one sentence. A recorded eval of 16 chat cases measures the prompt and tool calls: code checks the severity Llama 3.3 suggests and records, and Claude grades the prose (#13). Add #13 to the row's issues.
+    - **"How it's built", LLM row:** add one sentence. A recorded eval of 16 chat cases measures the prompt and tool calls: code checks the severity Llama 3.3 suggests and records, and Claude grades the prose (#13). Add #13 to the row's issues.
     - **"Tests":**
       - Update the total to the new count, rounded to the nearest hundred.
       - The unit row also covers the replay of the chat eval.

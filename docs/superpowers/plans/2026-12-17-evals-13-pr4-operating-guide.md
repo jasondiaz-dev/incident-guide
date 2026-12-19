@@ -74,7 +74,7 @@
 3. **Nothing is turned on here.** The design leaves alerting to the user. The README gives the exact config line Issues needs, and why.
 4. **Caching and rate limits.** The issue's first bullet names them. The README's gateway paragraph says caching is off on purpose (each chat prompt carries the live record) and that model use is rate limited by the Worker's own `AI_LIMITER` (#7), not by the gateway. The Done-when check (Task 1) counts that as met by decision and reports it to the user before the merge.
 5. **Only the last commit closes the issue.**
-   - Task 2's commit holds the README section, the DESIGN.md entry and the "How it uses Cloudflare" row. It uses "Refs #13", and is made only after Task 1 finds no gap.
+   - Task 2's commit holds the README section, the DESIGN.md entry and the "How it's built" row. It uses "Refs #13", and is made only after Task 1 finds no gap.
    - The closing commit is made in M1, after the adversarial review. It holds any review fixes, plus the DESIGN.md line "The Cloudflare docs behind README's Operating it were last checked on <date>", written when the review re-checks them. So it always has something to change, and it uses "Closes #13". Every other commit uses "Refs #13".
    - If CI or the GitHub review needs a change after M1, the fix commit uses "Refs #13", and updates the "last checked on" date line if the docs were re-checked. #13 still closes when the pull request merges, through M1's commit and the description.
 6. **DESIGN.md gets a short "Operating it (#13)" subsection.** It points to the README and records that alerting is the user's choice. M1's closing commit adds the date the docs were last checked (ruling 5). It doesn't repeat the README.
@@ -83,7 +83,7 @@
 
 | File | Responsibility |
 |---|---|
-| `README.md` | `## Operating it`, and an "Operations" row in "How it uses Cloudflare" |
+| `README.md` | `## Operating it`, and an "Operations" row in "How it's built" |
 | `docs/DESIGN.md` | `### Operating it (#13)` under "AI Gateway (#13)" |
 
 ---
@@ -166,7 +166,7 @@ This task is read-only. Its notes go in the task report and are the only source 
     - How bodies are kept out, as Task 0 found.
     - Caching is off, and why; model use is limited by `AI_LIMITER` (ruling 4).
     - Then the step, worded as something to do (Review Focus 4). In **AI** > **AI Gateway** > `default`, check that **Analytics** shows no requests since pull request 3 deployed. Then either delete its logs (**Logs** > **Delete logs**, where offered) and turn its **Settings** > **Logs** off, or **Settings** > **Delete Gateway**. Where there is no Delete logs option, the entries expire within 7 days. A request that names `default` would create it again.
-- [ ] **Step 2: The "How it uses Cloudflare" row.** Add a row: **Operations** | AI Gateway analytics by prompt, Workers Logs, and each incident's Workflow steps; nothing pages anyone yet ([Operating it](#operating-it)) | [#13](https://github.com/tacomaboy/cf_ai_incident_guide/issues/13).
+- [ ] **Step 2: The "How it's built" row.** Add a row: **Operations** | AI Gateway analytics by prompt, Workers Logs, and each incident's Workflow steps; nothing pages anyone yet ([Operating it](#operating-it)) | [#13](https://github.com/jasondiaz-dev/incident-guide/issues/13).
 - [ ] **Step 3: DESIGN.md.** Add `### Operating it (#13)` at the end of "AI Gateway (#13)", in three to five lines:
   - the README section holds the details;
   - turning alerts on is the user's choice (the design's non-goal), and `wrangler.jsonc` stays as it is;

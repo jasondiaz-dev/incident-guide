@@ -21,7 +21,7 @@ oauth_config:
       - users:read.email # find responders by email to invite them
 settings:
   event_subscriptions:
-    request_url: https://cf-ai-incident-guide.jmdiaz.workers.dev/webhooks/slack
+    request_url: https://incident-guide.jmdiaz.workers.dev/webhooks/slack
     bot_events:
       - app_mention
       - message.channels
