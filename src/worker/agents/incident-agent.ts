@@ -89,6 +89,7 @@ import {
   clockTimeStated,
   impactStated,
   roleStated,
+  severitiesNamed,
   severitiesStated,
   statedButUnrecorded,
   statusesStated,
@@ -476,7 +477,10 @@ export class IncidentAgent extends Agent<Env, Incident> {
     const withMentions = addResponderMentions(this.state, typed);
     if (withMentions !== this.state) this.setState(withMentions);
     const conversation = [...history, message];
-    const lastReply = [...history].reverse().find((past) => past.role === "assistant");
+    const latest = [...history].reverse().find((past) => past.role === "assistant");
+    // A Guide reply in a Slack thread (`queueSlackReply`) is not a question the web chat asked, so a
+    // web "yes" doesn't answer it. Nor does it answer an older web reply from before it.
+    const lastReply = latest?.id.startsWith("slack-guide-") ? undefined : latest;
     const lastReplyText = lastReply?.parts.filter(isTextUIPart).map((part) => part.text).join(" ") ?? "";
     const modelMessages = await convertToModelMessages(conversation.map(withAuthorPrefix)).catch((error: unknown) => {
       this.replying = false;
@@ -496,6 +500,7 @@ export class IncidentAgent extends Agent<Env, Incident> {
         fieldChangedAfter: (field, at) => !this.newerThanReports(field, at),
         mayResolve: userAskedToResolve(typed, lastReplyText),
         severitiesStated: severitiesStated(typed, lastReplyText),
+        severitiesNamed: severitiesNamed(typed, lastReplyText),
         mayAssignRole: (role, person) => roleStated(role, person, typed, lastReplyText, name),
         suspectDecision: (change) => suspectDecisionStated(typed, lastReplyText, change, this.state.suspectedChanges),
         decidedSince: (change) => decidedAfter(change, messageAt.toISOString()),
@@ -722,7 +727,8 @@ export class IncidentAgent extends Agent<Env, Incident> {
         ...(author ? { author } : {}),
         now: () => (Number.isFinite(at.getTime()) ? at : new Date()),
         mayResolve: true,
-        severitiesStated: entry.tool === "set_severity" ? [entry.input.severity] : [],
+        severitiesStated: entry.tool === "set_severity" ? { kind: "level", level: entry.input.severity } : { kind: "none" },
+        severitiesNamed: entry.tool === "set_severity" ? [entry.input.severity] : [],
         mayAssignRole: () => false,
         suspectDecision: () => (entry.tool === "mark_suspect" ? entry.input.status : null),
         // A hold from before the judge rechecked decisions may already have the newer status as its basis.
@@ -1809,6 +1815,7 @@ export class IncidentAgent extends Agent<Env, Incident> {
       now: () => (Number.isFinite(at.getTime()) ? at : new Date()),
       mayResolve,
       severitiesStated: severitiesStated(message.text, ""),
+      severitiesNamed: severitiesNamed(message.text, ""),
       mayAssignRole: (role, person) => roleStated(role, person, message.text, "", message.author),
       suspectDecision,
       decidedSince: (change) => decidedAfter(change, message.at),
@@ -1901,7 +1908,15 @@ export class IncidentAgent extends Agent<Env, Incident> {
       case "severity": {
         const { severity } = operation;
         let outcome: JudgeOutcome = "apply";
-        if (!severitiesStated(message.text, "").includes(severity)) {
+        const stated = severitiesStated(message.text, "");
+        if (!(stated.kind === "level" && stated.level === severity)) {
+          // An unclear message, or beside a stated level another level it names (a change's old
+          // level), ends here with no judge, as in set_severity (#13). A person who mentioned the
+          // Guide still hears that it wasn't recorded.
+          if (stated.kind === "unclear" || (stated.kind === "level" && severitiesNamed(message.text, "").includes(severity))) {
+            if (this.state.severity !== severity) heard.asked.add(pendingSummary({ tool: "set_severity", input: { severity } }));
+            break;
+          }
           if (this.state.severity === severity) break;
           outcome = await heard.judge({ tool: "set_severity", change: pendingSummary({ tool: "set_severity", input: { severity } }) });
           if (outcome === "ask") break;
@@ -2574,7 +2589,7 @@ type SlackHeard = {
   judge: (ask: JudgeAsk) => Promise<JudgeOutcome>;
   /** Changes held for confirmation, which may be replaced later in the batch. */
   held: { id: string; summary: string }[];
-  /** Changes the judge found the message doesn't state. */
+  /** Changes the judge, or the severity rules without it, found the message doesn't state. */
   asked: Set<string>;
 };
 

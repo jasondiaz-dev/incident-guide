@@ -4,6 +4,7 @@ import {
   normalizeService,
   ROLES,
   SEVERITIES,
+  SEVERITY_RUBRIC_LINE,
   SUSPECT_STATUSES,
   type Incident,
   type Role,
@@ -26,7 +27,8 @@ import {
 import { proposeRole } from "../../shared/roles";
 import { decideSuspect, findSuspect, STATUS_DECISION } from "../../shared/suspects";
 import type { JudgedTool, JudgeOutcome } from "./judge";
-import type { StatedStatus } from "./stated";
+import type { SeverityStated, StatedStatus } from "./stated";
+import { fillText, TOOL_TEXT } from "./tool-text";
 
 /**
  * The record tools the model may call. Each one is validated in code before it touches the
@@ -64,8 +66,10 @@ export type ToolContext = {
   /** Whether the record changed the field or a channel reported it after this time (ms). */
   fieldChangedAfter?: (field: "status" | "severity", at: number) => boolean;
   mayResolve: boolean;
-  /** Severities the person's latest message gave (see severitiesStated); empty means none. */
-  severitiesStated: Severity[];
+  /** What the person's latest message says about severity (see severitiesStated). */
+  severitiesStated: SeverityStated;
+  /** Every level that message names, kept or set aside (see severitiesNamed). */
+  severitiesNamed: readonly Severity[];
   /** Whether the person's latest message gives this role to this person (see roleStated). */
   mayAssignRole: (role: Role, person: string) => boolean;
   /** What the person's latest message says about a change worth a look (see suspectDecisionStated). */
@@ -244,23 +248,35 @@ export function recordTools(record: RecordAccess, context: ToolContext) {
 
     set_severity: tool({
       description:
-        "Set the incident severity. SEV1: critical, most customers affected or data at risk. SEV2: major, a key feature broken for many customers. SEV3: minor, limited impact or a workaround exists.",
+        `Set the incident severity to the level a person gave or agreed to. ${SEVERITY_RUBRIC_LINE}.`,
       inputSchema: z.object({ severity: z.enum(SEVERITIES) }),
       execute: async ({ severity }): Promise<ToolResult> => {
+        const strings = TOOL_TEXT.set_severity;
         const already = (incident: Incident): ToolResult | null =>
-          incident.severity === severity ? { ok: true, message: `Severity was already ${severity}.` } : null;
+          incident.severity === severity ? { ok: true, message: fillText(strings.already, { severity }) } : null;
         const early = already(record.read());
         if (early) return early;
         // Severity sets the update cadence (and, with Slack and Jira, who gets paged), so it is
         // only ever what a person said: never the model's guess (#31). The rules, then the judge (#57).
+        // An unclear message, and beside a stated level another level it names (a change's old
+        // level), are refused without the judge, so a change records the level it moves to
+        // whatever the judge would say (#13). A level the message never names, and any level when
+        // it states none, still goes to the judge.
         const stated = context.severitiesStated;
-        if (!stated.includes(severity)) {
+        if (stated.kind === "unclear") {
+          const error = stated.levels.length >= 2
+            ? fillText(strings.twoLevels, { levels: levelList(stated.levels) })
+            : fillText(strings.offScale, {});
+          return { ok: false, error };
+        }
+        if (stated.kind === "none" || stated.level !== severity) {
+          const error = stated.kind === "level"
+            ? fillText(strings.otherLevel, { stated: stated.level, severity })
+            : fillText(strings.noneGiven, {});
+          if (stated.kind === "level" && context.severitiesNamed.includes(severity)) return { ok: false, error };
           const proposal: PendingProposal = { tool: "set_severity", input: { severity } };
           const basis = pendingBasis(record.read(), proposal);
           const outcome = await judged("set_severity", pendingSummary(proposal));
-          const error = stated.length === 0
-            ? "Nobody has given a severity. Don't set one: suggest a severity with a one-line reason, and ask them to confirm."
-            : `They said ${stated.join(" or ")}, not ${severity}.`;
           if (outcome === "ask") return { ok: false, error };
           const current = record.read();
           const late = already(current) ?? changedWhileJudging(current, proposal, basis);
@@ -272,8 +288,8 @@ export function recordTools(record: RecordAccess, context: ToolContext) {
         if (refusal) return refusal;
         const current = record.read();
         const text = current.severity
-          ? `Severity changed from ${current.severity} to ${severity}.`
-          : `Severity set to ${severity}.`;
+          ? fillText(strings.changed, { from: current.severity, severity })
+          : fillText(strings.set, { severity });
         await update(
           (incident) => appendTimeline({ ...incident, severity }, timelineEntry("status", text, at)),
           at,
@@ -564,6 +580,11 @@ const STATUS_NOT_STATED: Record<StatedStatus, string> = {
   monitoring:
     "Nobody said a fix, rollback or mitigation is in place. Don't move the status yourself: ask whether it is in place and when it took effect, or whether to set the status to monitoring.",
 };
+
+/** "SEV1 or SEV2", "SEV1, SEV2 or SEV3". */
+function levelList(levels: readonly Severity[]): string {
+  return levels.length < 2 ? levels.join("") : `${levels.slice(0, -1).join(", ")} or ${levels.at(-1)}`;
+}
 
 const ROLE_WORDS: Record<Role, string> = { commander: "incident commander", comms: "comms", ops: "ops" };
 

@@ -16,12 +16,12 @@ const askIc = "Who is running the incident?";
 
 describe("severitiesStated", () => {
   it.each([
-    ["Checkout is down, SEV2, I'm IC.", ["SEV2"]],
-    ["sev 1, all hands", ["SEV1"]],
-    ["severity two", ["SEV2"]],
-    ["it's a sev-two", ["SEV2"]],
-    ["Treat it as P1", ["SEV1"]],
-    ["Sev3 for now", ["SEV3"]],
+    ["Checkout is down, SEV2, I'm IC.", { kind: "level", level: "SEV2" }],
+    ["sev 1, all hands", { kind: "level", level: "SEV1" }],
+    ["severity two", { kind: "level", level: "SEV2" }],
+    ["it's a sev-two", { kind: "level", level: "SEV2" }],
+    ["Treat it as P1", { kind: "level", level: "SEV1" }],
+    ["Sev3 for now", { kind: "level", level: "SEV3" }],
   ])("reads the severity in %j", (message, want) => {
     expect(severitiesStated(message, "")).toEqual(want);
   });
@@ -30,18 +30,18 @@ describe("severitiesStated", () => {
     "The payments page is down for everyone.",
     "SEV12 is not a thing, p2p is fine",
   ])("finds none in %j", (message) => {
-    expect(severitiesStated(message, "")).toEqual([]);
+    expect(severitiesStated(message, "")).toEqual({ kind: "none" });
   });
 
   it.each([
-    ["Not a SEV1", []],
-    ["don't set SEV1 yet", []],
-    ["It isn\u2019t a sev 1, more like sev 2", ["SEV2"]],
-    ["I don't think it's a SEV1", []],
-    ["not SEV1 but SEV2", ["SEV2"]],
-    ["SEV1, not SEV2", ["SEV1"]],
-    ["No, SEV2", ["SEV2"]],
-    ["not a P1", []],
+    ["Not a SEV1", { kind: "none" }],
+    ["don't set SEV1 yet", { kind: "none" }],
+    ["It isn\u2019t a sev 1, more like sev 2", { kind: "level", level: "SEV2" }],
+    ["I don't think it's a SEV1", { kind: "none" }],
+    ["not SEV1 but SEV2", { kind: "level", level: "SEV2" }],
+    ["SEV1, not SEV2", { kind: "level", level: "SEV1" }],
+    ["No, SEV2", { kind: "level", level: "SEV2" }],
+    ["not a P1", { kind: "none" }],
   ])("leaves out negated severities in %j", (message, want) => {
     expect(severitiesStated(message, "")).toEqual(want);
   });
@@ -49,35 +49,35 @@ describe("severitiesStated", () => {
   it.each(["yes", "Yes, set it", "Sounds good", "Right.", "that's correct"])(
     "takes the Guide's suggestion when the reply %j agrees",
     (message) => {
-      expect(severitiesStated(message, suggestion)).toEqual(["SEV1"]);
+      expect(severitiesStated(message, suggestion)).toEqual({ kind: "level", level: "SEV1" });
     },
   );
 
   it.each(["No, it's only some users", "Right now checkout is down too", "Logins are failing as well"])(
     "doesn't take the suggestion from %j",
     (message) => {
-      expect(severitiesStated(message, suggestion)).toEqual([]);
+      expect(severitiesStated(message, suggestion)).toEqual({ kind: "none" });
     },
   );
 
   it.each([
-    ["Is this a SEV1?", []],
-    ["Should we call it sev 2?", []],
-    ["SEV1? No, let's call it SEV2.", ["SEV2"]],
+    ["Is this a SEV1?", { kind: "none" }],
+    ["Should we call it sev 2?", { kind: "none" }],
+    ["SEV1? No, let's call it SEV2.", { kind: "level", level: "SEV2" }],
   ])("leaves out severities the message only asks about in %j", (message, want) => {
     expect(severitiesStated(message, "")).toEqual(want);
   });
 
   it("still takes a suggestion the Guide phrased as a question", () => {
-    expect(severitiesStated("yes", "Every customer is affected. Should I set SEV1?")).toEqual(["SEV1"]);
+    expect(severitiesStated("yes", "Every customer is affected. Should I set SEV1?")).toEqual({ kind: "level", level: "SEV1" });
   });
 
   it("prefers what the message says over the suggestion", () => {
-    expect(severitiesStated("Make it SEV2 instead", suggestion)).toEqual(["SEV2"]);
+    expect(severitiesStated("Make it SEV2 instead", suggestion)).toEqual({ kind: "level", level: "SEV2" });
   });
 
   it("takes only the suggestion the Guide made, not one it ruled out", () => {
-    expect(severitiesStated("yes", "I'd call this SEV2, not SEV1: half of searches fail.")).toEqual(["SEV2"]);
+    expect(severitiesStated("yes", "I'd call this SEV2, not SEV1: half of searches fail.")).toEqual({ kind: "level", level: "SEV2" });
   });
 });
 

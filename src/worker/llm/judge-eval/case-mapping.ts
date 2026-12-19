@@ -77,9 +77,11 @@ export function mapGateCall(call: GateCall, suspectLists?: Map<string, readonly 
   switch (call.fn) {
     case "severitiesStated": {
       const [message, previousReply] = call.args;
+      if (call.result.kind === "unclear") return [];
+      const stated = call.result.kind === "level" ? [call.result.level] : [];
       const context = judgeContext(defaultIncident, "set_severity");
-      return proposedSeverities(message, previousReply, call.result).map((severity) => pendingCase(
-        { tool: "set_severity", input: { severity } }, { message, previousReply, context, expected: call.result.includes(severity) },
+      return proposedSeverities(message, previousReply, stated).map((severity) => pendingCase(
+        { tool: "set_severity", input: { severity } }, { message, previousReply, context, expected: stated.includes(severity) },
       ));
     }
     case "roleStated": {
@@ -121,6 +123,7 @@ export function mapGateCall(call: GateCall, suspectLists?: Map<string, readonly 
         { text: message, owner: null }, { message, previousReply, context, expected: call.result }, call.test)];
     }
     case "statedButUnrecorded":
+    case "severitiesNamed":
     case "impactStated":
     case "clockTimeStated":
       return [];

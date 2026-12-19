@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { blankIncident, type Incident, type SuspectedChange } from "../../shared/incident";
+import { blankIncident, SEVERITIES, SEVERITY_RUBRIC_LINE, type Incident, type Severity, type SuspectedChange } from "../../shared/incident";
 import type { PendingChange, PendingProposal } from "../../shared/pending";
 import { decidedAfter } from "../../shared/suspects";
 import type { JudgeOutcome } from "./judge";
+import { severitiesNamed, severitiesStated, type SeverityStated } from "./stated";
+import { fillText, TOOL_TEXT } from "./tool-text";
 import { recordTools, type RecordAccess, type ToolContext } from "./tools";
 
 const AT = "2026-12-05T10:05:00.000Z";
@@ -27,7 +29,8 @@ function setup(overrides: Partial<ToolContext> = {}) {
     author: "Sam",
     now: () => new Date(AT),
     mayResolve: false,
-    severitiesStated: [],
+    severitiesStated: { kind: "none" },
+    severitiesNamed: [],
     mayAssignRole: () => false,
     suspectDecision: () => null,
     statusesStated: [],
@@ -65,8 +68,8 @@ const heldCases: HeldCase[] = [
     summary: "Set the severity to SEV2",
     basis: "none",
     applied: { severity: "SEV2" },
-    refusal: "Nobody has given a severity.",
-    allowed: { severitiesStated: ["SEV2"] },
+    refusal: TOOL_TEXT.set_severity.noneGiven,
+    allowed: { severitiesStated: { kind: "level", level: "SEV2" } },
   },
   {
     tool: "set_status",
@@ -164,7 +167,7 @@ describe.each(heldCases)("$tool", ({ tool, run, input, summary, basis, applied, 
 });
 
 const fieldCases = [
-  { tool: "set_severity", run: severity, field: "severity", effective: AT, when: "their message", allowed: { severitiesStated: ["SEV2"] } },
+  { tool: "set_severity", run: severity, field: "severity", effective: AT, when: "their message", allowed: { severitiesStated: { kind: "level", level: "SEV2" } } },
   {
     tool: "set_status",
     run: (tools: Tools) => tools.set_status.execute({ status: "monitoring", at: "2026-12-05T04:02:00-06:00" }, OPTIONS),
@@ -438,4 +441,87 @@ it("holds a decision on a ref two listed changes share with the repository in it
   expect(await tools.mark_suspect.execute({ change: suspect.url, status: "confirmed" }, OPTIONS)).toMatchObject({ ok: false, awaiting: { summary } });
   expect(judge).toHaveBeenCalledWith({ tool: "mark_suspect", change: summary });
   expect(record.read().pendingChanges).toMatchObject([{ summary, input: { url: suspect.url, status: "confirmed" } }]);
+});
+
+it("describes set_severity's levels with the one rubric (#13)", () => {
+  expect(setup().tools.set_severity.description).toBe(
+    `Set the incident severity to the level a person gave or agreed to. ${SEVERITY_RUBRIC_LINE}.`,
+  );
+});
+
+describe("set_severity and a level the rules found (#13)", () => {
+  it.each<[string, SeverityStated, Severity[], string]>([
+    ["two levels", { kind: "unclear", levels: ["SEV1", "SEV2"] }, ["SEV1", "SEV2"], "It isn't clear whether they mean SEV1 or SEV2. Don't set one: ask whether they mean SEV1 or SEV2."],
+    ["three levels", { kind: "unclear", levels: ["SEV1", "SEV2", "SEV3"] }, ["SEV1", "SEV2", "SEV3"], "It isn't clear whether they mean SEV1, SEV2 or SEV3. Don't set one: ask whether they mean SEV1, SEV2 or SEV3."],
+    ["a level off the scale", { kind: "unclear", levels: [] }, [], TOOL_TEXT.set_severity.offScale],
+    ["a level beside one off the scale", { kind: "unclear", levels: ["SEV1"] }, ["SEV1"], TOOL_TEXT.set_severity.offScale],
+    ["another level", { kind: "level", level: "SEV1" }, ["SEV1", "SEV2"], "They said SEV1, not SEV2."],
+  ])("refuses %s without asking the judge", async (_, stated, named, error) => {
+    const judge = mockJudge("apply");
+    const { before, record, tools } = setup({ severitiesStated: stated, severitiesNamed: named, judge });
+    expect(await severity(tools)).toEqual({ ok: false, error });
+    expect(judge).not.toHaveBeenCalled();
+    expect(record.read()).toEqual(before);
+    expect(record.write).not.toHaveBeenCalled();
+  });
+
+  it("asks the judge about a level the message never names", async () => {
+    const judge = mockJudge("ask");
+    const { before, record, tools } = setup({ severitiesStated: { kind: "level", level: "SEV1" }, severitiesNamed: ["SEV1"], judge });
+    expect(await tools.set_severity.execute({ severity: "SEV3" }, OPTIONS)).toEqual({ ok: false, error: "They said SEV1, not SEV3." });
+    expect(judge).toHaveBeenCalledExactlyOnceWith({ tool: "set_severity", change: "Set the severity to SEV3" });
+    expect(record.read()).toEqual(before);
+    expect(record.write).not.toHaveBeenCalled();
+  });
+
+  it("lets the judge set a level the message never names when the rules misread one", async () => {
+    // The rules read SEV1 here, but the person agrees to the Guide's SEV2.
+    const message = "yes, it's like the SEV1 last week";
+    const reply = "I'd suggest SEV2 since checkout is down for many customers. Should I set it?";
+    const judge = mockJudge("apply");
+    const { record, tools } = setup({ severitiesStated: severitiesStated(message, reply), severitiesNamed: severitiesNamed(message, reply), judge });
+    expect(await tools.set_severity.execute({ severity: "SEV2" }, OPTIONS)).toEqual({ ok: true, message: "Severity set to SEV2." });
+    expect(judge).toHaveBeenCalledExactlyOnceWith({ tool: "set_severity", change: "Set the severity to SEV2" });
+    expect(record.read().severity).toBe("SEV2");
+  });
+
+  it("keeps a severity already set when the message is unclear", async () => { // Review Focus 4
+    const judge = mockJudge("apply");
+    const { record, tools } = setup({ severitiesStated: { kind: "unclear", levels: ["SEV1", "SEV2"] }, severitiesNamed: ["SEV1", "SEV2"], judge });
+    await record.write({ ...record.read(), severity: "SEV2" });
+    expect(await tools.set_severity.execute({ severity: "SEV2" }, OPTIONS)).toEqual({ ok: true, message: "Severity was already SEV2." });
+    expect(await tools.set_severity.execute({ severity: "SEV1" }, OPTIONS)).toEqual({
+      ok: false,
+      error: fillText(TOOL_TEXT.set_severity.twoLevels, { levels: "SEV1 or SEV2" }),
+    });
+    expect(record.read().severity).toBe("SEV2");
+    expect(judge).not.toHaveBeenCalled();
+  });
+});
+
+describe("the design's phrases, from the message through set_severity (#13)", () => {
+  it.each<{ message: string; reply: string; start: Severity | null; after: Severity | null }>([
+    { message: "downgrade from SEV1 to SEV2", reply: "", start: "SEV1", after: "SEV2" },
+    { message: "sev1 -> sev2", reply: "", start: "SEV1", after: "SEV2" },
+    { message: "bump it to SEV1, it was SEV2", reply: "", start: "SEV2", after: "SEV1" },
+    // With no severity yet, the old level's call is refused rather than "already".
+    { message: "downgrade from SEV1 to SEV2", reply: "", start: null, after: "SEV2" },
+    { message: "sev1 -> sev2", reply: "", start: null, after: "SEV2" },
+    { message: "yes", reply: "SEV2, though it could become SEV1. Who is running the incident?", start: null, after: null },
+    { message: "SEV0", reply: "", start: null, after: null },
+    { message: "SEV4", reply: "", start: null, after: null },
+    { message: "P0", reply: "", start: null, after: null },
+  ])("$message from $start leaves $after", async ({ message, reply, start, after }) => {
+    const judge = mockJudge("apply");
+    const stated = severitiesStated(message, reply);
+    const named = severitiesNamed(message, reply);
+    const { record, tools } = setup({ severitiesStated: stated, severitiesNamed: named, judge });
+    await record.write({ ...record.read(), severity: start });
+    // Beside a stated level, the levels the message names (a change's old one too) never reach the
+    // judge, so one that would apply anything it is asked about changes nothing. An unclear message
+    // keeps every level from it.
+    for (const level of stated.kind === "level" ? named : SEVERITIES) await tools.set_severity.execute({ severity: level }, OPTIONS);
+    expect(record.read().severity).toBe(after);
+    expect(judge).not.toHaveBeenCalled();
+  });
 });
