@@ -271,3 +271,43 @@ describe("severitiesStated: a negated change from a level off the scale records 
     expect(statedButUnrecorded({ severity: "SEV1", roles: {} }, "Don't drop it from SEV4 to SEV3", "", "Priya")).toEqual([]);
   });
 });
+
+describe("severitiesStated: a comma alone after 'instead of' or 'rather than' starts the level meant instead (#13)", () => {
+  it.each<[string, string, SeverityStated]>([
+    ["It was SEV2 earlier. Rather than SEV2, SEV1 now that payments are down.", "", unclear("SEV1", "SEV2")],
+    ["It was SEV1 this morning. Instead of SEV1, SEV2 now.", "", unclear("SEV1", "SEV2")],
+    ["Was sev3 earlier. Rather than sev2, sev1.", "", unclear("SEV1", "SEV3")],
+    ["Instead of SEV2 or SEV3, SEV1. It was SEV2 when we opened it.", "", unclear("SEV1", "SEV2")],
+    ["Instead of SEV3, SEV2. SEV1 would need data loss.", "", unclear("SEV1", "SEV2")],
+    ["Rather than SEV1, SEV2", "", level("SEV2")],
+    // A comma still joins inside a list that closes later with "or", "and" or "nor", and after "was".
+    ["Rather than SEV1, SEV2 or SEV3", "", NONE],
+    ["Rather than SEV1, SEV2, or SEV3, let's hold off", "", NONE],
+    ["yes", "Past incidents were SEV1, SEV2. Are you IC?", NONE],
+  ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
+
+  it("hints nothing for the level a person just replaced", () => {
+    const message = "It was SEV1 this morning. Instead of SEV1, SEV2 now.";
+    expect(statedButUnrecorded({ severity: "SEV2", roles: {} }, message, "", "Priya")).toEqual([]);
+  });
+});
+
+describe("severitiesStated: after 'X rather than Y', a comma leaves the next level open (#13)", () => {
+  it.each<[string, string, SeverityStated]>([
+    ["SEV2 rather than SEV1, or SEV3", "", unclear("SEV2", "SEV3")],
+    ["Make it SEV2 instead of SEV1, or SEV3 if it's just internal", "", unclear("SEV2", "SEV3")],
+    ["yes", "SEV2 rather than SEV3, SEV1 if payments also fail", unclear("SEV1", "SEV2")],
+    ["yes", "I'd suggest SEV2 instead of SEV1, SEV3 could fit too.", unclear("SEV2", "SEV3")],
+    // With no comma the list still goes with the old level.
+    ["SEV2 rather than SEV1 or SEV3", "", level("SEV2")],
+    ["Make it SEV2 instead of SEV1", "", level("SEV2")],
+    ["P2 rather than P1", "", level("SEV2")],
+    ["Instead of SEV2 or SEV3 I'd go SEV1", "", level("SEV1")],
+  ])("%j after %j", (message, reply, want) => expect(severitiesStated(message, reply)).toEqual(want));
+});
+
+describe("severitiesStated: a negated range sets a 'was' level aside like a cancelled change (#13)", () => {
+  it("finds no level in a 'was' level beside a negated range", () => {
+    expect(severitiesStated("It was SEV2. Not SEV1 to SEV3 though.", "")).toEqual(NONE);
+  });
+});
