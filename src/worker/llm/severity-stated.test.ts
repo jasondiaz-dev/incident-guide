@@ -434,6 +434,24 @@ describe("severitiesStated: a 'when' or 'once' that only times the request isn't
     ["Downgrade from SEV1 to SEV2 when you get a chance", level("SEV2")],
     ["sev1 -> sev2 once you can", level("SEV2")],
     ["Please move it from SEV1 to SEV2 when you can", level("SEV2")],
+    ["Downgrade from SEV1 to SEV2 when you can, thanks", level("SEV2")],
+    ["When you get a chance, downgrade from SEV1 to SEV2", level("SEV2")],
+    // A timing phrase that doesn't end its clause is a condition.
+    ["Once you can confirm payments recovered, move it from SEV1 to SEV2", unclear("SEV1", "SEV2")],
+    ["When you can confirm checkout is back, downgrade from SEV1 to SEV2", unclear("SEV1", "SEV2")],
+    ["When you can reproduce it, bump it from SEV2 to SEV1", unclear("SEV1", "SEV2")],
+    ["Move it from SEV1 to SEV2 when you can see recovery", unclear("SEV1", "SEV2")],
+    ["Once you can see errors dropping, sev1 -> sev2", unclear("SEV1", "SEV2")],
+    ["Downgrade from SEV1 to SEV2 when you can confirm the fix", unclear("SEV1", "SEV2")],
+    ["sev1 -> sev2 once you can verify it", unclear("SEV1", "SEV2")],
+    ["When you're able to verify the fix, sev1 -> sev2", unclear("SEV1", "SEV2")],
+    ["Once you're able to confirm recovery, move from SEV1 to SEV2", unclear("SEV1", "SEV2")],
+    ["Downgrade from SEV1 to SEV2 when you're able to confirm", unclear("SEV1", "SEV2")],
+    ["Downgrade from SEV1 to SEV2 when you're ready to call it mitigated", unclear("SEV1", "SEV2")],
+    ["Once you get a chance to confirm the fix works, downgrade SEV1 to SEV2", unclear("SEV1", "SEV2")],
+    ["When you have a moment to check the error rate drops, move it from SEV2 to SEV3", unclear("SEV2", "SEV3")],
+    ["Once ready, sev2 -> sev1", unclear("SEV1", "SEV2")],
+    ["When ready, move from SEV1 to SEV2", unclear("SEV1", "SEV2")],
     // A conditional or future change, a guess or a range is still two levels.
     ["We'll downgrade from SEV1 to SEV2 once payments recover", unclear("SEV1", "SEV2")],
     ["If checkout recovers, move it from SEV1 to SEV2", unclear("SEV1", "SEV2")],
@@ -444,13 +462,20 @@ describe("severitiesStated: a 'when' or 'once' that only times the request isn't
   ])("%j", (message, want) => expect(severitiesStated(message, "")).toEqual(want));
 });
 
-describe("severitiesStated: a clock time or a count of people after a level's dash describes it (#13)", () => {
+describe("severitiesStated: a clock time or a count of things after a level's dash describes it (#13)", () => {
   it.each<[string, SeverityStated]>([
     ["SEV1 - 3:05 onset", level("SEV1")],
     ["SEV2 - 2 pm start", level("SEV2")],
     ["SEV2 - 2pm start", level("SEV2")],
-    ["SEV2 - 3 people paged", level("SEV2")],
-    ["SEV1 - 1 person on call", level("SEV1")],
+    // People aren't counted things: "sev 2 - 3 people think so" is a range and an opinion.
+    ["SEV2 - 3 people paged", unclear("SEV2")],
+    ["SEV1 - 1 person on call", unclear("SEV1")],
+    ["sev 2 - 3 people think so", unclear("SEV2")],
+    ["sev 2 - 3 people say", unclear("SEV2")],
+    ["sev 1 - 2 engineers disagree", unclear("SEV1")],
+    ["sev 2 - 3 folks agree", unclear("SEV2")],
+    ["sev 2 - 3 responders think", unclear("SEV2")],
+    ["sev 2 - 3 people probably", unclear("SEV2")],
     ["SEV2 / 2:30 start", level("SEV2")],
     ["sev 2 - 3", unclear("SEV2")],
     ["sev 2 - 3 seems right", unclear("SEV2")],

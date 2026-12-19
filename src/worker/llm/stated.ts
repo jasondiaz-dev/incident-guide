@@ -83,10 +83,14 @@ const HEDGE =
   /\b(?:if|unless|once|when|may|might|could|maybe|perhaps|probably|possibly|anywhere|somewhere|range|between|depending|either)\b/i;
 /**
  * A "when" or "once" that only says when to do it: "when you get a chance", "once you can", "when
- * possible". It isn't a hedge, so "Downgrade from SEV1 to SEV2 when you can" records SEV2.
+ * possible". It isn't a hedge, so "Downgrade from SEV1 to SEV2 when you can" records SEV2. The
+ * phrase must end its clause: only the end of the text, a punctuation mark or "please", "thanks" or
+ * "thank you" may follow it. So "Once you can confirm payments recovered, ...", "when you're able
+ * to verify" and "once you get a chance to confirm" are conditions and stay hedges, and so do a
+ * bare "when ready" and "once ready".
  */
 const DOER_TIMING =
-  /\b(?:when|whenever|once)\s+(?:(?:(?:you|u)\s+(?:get|have)|you've\s+got)\s+(?:a\s+)?(?:chance|sec(?:ond)?|min(?:ute)?|moment)\b|(?:you|u)\s+can\b(?!'t|\s+not\b)|(?:you're|you\s+are|u\s+r)\s+(?:ready|free|able)\b|(?:possible|convenient|ready)\b)/gi;
+  /\b(?:when|whenever|once)\s+(?:(?:(?:you|u)\s+(?:get|have)|you've\s+got)\s+(?:a\s+)?(?:chance|sec(?:ond)?|min(?:ute)?|moment)|(?:you|u)\s+can|(?:you're|you\s+are|u\s+r)\s+(?:ready|free|able)|possible|convenient)(?=\s*(?:$|[,.;:!?]|(?:please|thanks|thank\s+you)\b))/gi;
 /** Makes "SEV1 to SEV2" a change of level rather than a range ("I'd say SEV2 to SEV3"). */
 const CHANGE_VERB =
   /\b(?:mov(?:e|es|ed|ing)|chang(?:e|es|ed|ing)|lower(?:s|ed|ing)?|rais(?:e|es|ed|ing)|bump(?:s|ed|ing)?|downgrad(?:e|es|ed|ing)|upgrad(?:e|es|ed|ing)|drop(?:s|ped|ping)?|(?:de-?)?escalat(?:e|es|ed|ing)|reduc(?:e|es|ed|ing)|increas(?:e|es|ed|ing)|go(?:es|ing)?|went|tak(?:e|es|en|ing)|took|switch(?:es|ed|ing)?)\b/i;
@@ -102,14 +106,16 @@ const DEFERRAL = /\b(?:hold(?:ing)? off|too early|wait(?:ing)?\s+(?:on|for|until
 const BARE_TARGET = /^\s*(?:-->|->|→|=>|⇒|--|—|to\b|or\b|\/|-|–)\s*(?:[1-3]|one|two|three)\b(?![.,]\d|\s*%)/i;
 /**
  * A spaced dash or slash, then a count or a clock time, starts a description instead: "SEV1 - 3
- * regions down", "SEV2 - 2 of 4 providers", "Sev 2 – 1 customer escalated", "SEV2 - 3 people
- * paged", "SEV1 - 3:05 onset", "SEV2 - 2 pm start". The count is followed by "of" or a counted
- * thing from a closed list (regions, customers, people, hours…), never a verb or filler word ("sev
- * 2 - 3 seems right", "sev 2 - 1 please", "sev 2 - 3 probably" stay bare numbers). The arrow, "to"
- * and "or" forms always stay bare numbers ("sev1 -> 2 now", "SEV1 to 2 regions").
+ * regions down", "SEV2 - 2 of 4 providers", "Sev 2 – 1 customer escalated", "SEV1 - 3:05 onset",
+ * "SEV2 - 2 pm start". The count is followed by "of" or a counted thing from a closed list
+ * (regions, customers, hours…), never a verb or filler word ("sev 2 - 3 seems right", "sev 2 - 1
+ * please", "sev 2 - 3 probably" stay bare numbers). People aren't on the list: "sev 2 - 3 people
+ * think so" is a range and an opinion, which the list can't tell from a count of people, so "SEV2 -
+ * 3 people paged" stays a bare number too. The arrow, "to" and "or" forms always stay bare numbers
+ * ("sev1 -> 2 now", "SEV1 to 2 regions").
  */
 const COUNT_NOUN =
-  String.raw`(?:person|people|engineer|responder|folk|region|zone|az|dc|datacent(?:er|re)|customer|user|client|account|tenant|merchant|seller|partner|provider|vendor|bank|service|host|node|pod|server|machine|vm|instance|cluster|site|store|market|team|app|api|endpoint|database|db|shard|replica|queue|job|worker|broker|gateway|min(?:ute)?|hour|hr|day|week|sec(?:ond)?|ms|error|failure|outage|incident|ticket|complaint|payment|transaction|txn|request|feature|product|system|component|device|browser|platform|location|office|environment|env)(?:s|es)?|(?:countr|cit)(?:y|ies)`;
+  String.raw`(?:region|zone|az|dc|datacent(?:er|re)|customer|user|client|account|tenant|merchant|seller|partner|provider|vendor|bank|service|host|node|pod|server|machine|vm|instance|cluster|site|store|market|team|app|api|endpoint|database|db|shard|replica|queue|job|worker|broker|gateway|min(?:ute)?|hour|hr|day|week|sec(?:ond)?|ms|error|failure|outage|incident|ticket|complaint|payment|transaction|txn|request|feature|product|system|component|device|browser|platform|location|office|environment|env)(?:s|es)?|(?:countr|cit)(?:y|ies)`;
 const COUNT_AFTER = new RegExp(
   String.raw`^\s+(?:--|—|\/|-|–)\s+(?:(?:[1-3]|one|two|three)\s+(?:of|${COUNT_NOUN})\b|[1-3](?::[0-5]\d|\s*[ap]m\b(?!\s+i\b)))`,
   "i",
@@ -358,7 +364,9 @@ function mentionScan(text: string, questionsCount: boolean) {
  * `level`, and two, a level off the scale (SEV0, SEV4, P0) or a bare-number shorthand ("sev1 -> 2")
  * give `unclear`. A level off the scale counts only as a candidate would: not when negated or held
  * off, rejected ("SEV2 instead of SEV0") or a "was" level set aside as above ("Last year's outage
- * was a P0. This one is SEV2."). As a change's old level it still counts ("Downgrade from P0 to P1").
+ * was a P0. This one is SEV2."). As a change's old level it still counts, so "Downgrade from P0 to
+ * P1" and "downgrade from SEV0 to SEV1" are unclear: whoever names P0 may be on a P0-P4 scale, where
+ * P1 isn't our SEV1.
  */
 function levelIn(text: string, { questionsCount }: { questionsCount: boolean }): SeverityStated {
   const all: LevelMention[] = [];
