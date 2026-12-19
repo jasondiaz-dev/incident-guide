@@ -16,12 +16,12 @@ copy(localStorage.getItem("incident-guide.workspace"))
 
 It copies the id to the clipboard: 36 characters, such as `3f2b8a6c-1d4e-4f5a-9b7c-2e8d6a4f1c3b`, without the quotes the console shows around it.
 
-Use the id from the deployed app (https://cf-ai-incident-guide.jmdiaz.workers.dev) for the deployed secrets. `localhost` has storage of its own, so local development has a different id; that one goes in `.dev.vars`.
+Use the id from the deployed app (https://incident-guide.jmdiaz.workers.dev) for the deployed secrets. `localhost` has storage of its own, so local development has a different id; that one goes in `.dev.vars`.
 
 ## 2. Slack
 
 1. **Workspace.** Create a free Slack workspace for the demo (for example "Incident Guide Demo"). The Free plan allows up to 10 apps and keeps 90 days of history, which is plenty.
-2. **App.** At https://api.slack.com/apps choose **Create New App**, then **From a manifest**, pick the demo workspace and paste [`slack-app-manifest.yaml`](slack-app-manifest.yaml). It sets the bot user, the scopes below, and the Events API subscription to `https://cf-ai-incident-guide.jmdiaz.workers.dev/webhooks/slack`.
+2. **App.** At https://api.slack.com/apps choose **Create New App**, then **From a manifest**, pick the demo workspace and paste [`slack-app-manifest.yaml`](slack-app-manifest.yaml). It sets the bot user, the scopes below, and the Events API subscription to `https://incident-guide.jmdiaz.workers.dev/webhooks/slack`.
 3. **Install it** to the workspace (**Install App**), and allow the permissions it asks for. Slack offers **Create and Install** as one button, but when the demo app was made (2026-12-03) it only created the app: if **Basic Information** says the app has 0 authed users, install it from **Install App**. Copy the **Bot User OAuth Token** (`xoxb-…`): that is `SLACK_BOT_TOKEN`. Until step 6, **Event Subscriptions** shows "Your URL didn't respond": the Worker turns that check away until it has the signing secret.
 4. **Signing secret.** Under **Basic Information > App Credentials**, copy the **Signing Secret**: that is `SLACK_SIGNING_SECRET`.
 5. **Give the deployed app its secrets** with `npm run setup:channels` (section 5), which asks for `CHANNELS_WORKSPACE`, `SLACK_SIGNING_SECRET`, `SLACK_BOT_TOKEN` and optional `SLACK_RESPONDER_EMAILS`. Press Enter at the Jira questions to leave Jira for later. **Signing Secret** is in Basic Information, below **Client Secret**. Slack's Request URL check in step 6 verifies that you used the Signing Secret.
@@ -66,7 +66,7 @@ If you change the scopes in **OAuth & Permissions**, reinstall the app to grant 
    You can use your own account instead, and the demo does (decided 2026-12-03): no extra account or seat to look after. The cost is that the Guide then ignores your own changes in Jira too, so only other people's changes there reach it.
 4. **API token.** Signed in as the integration user, create an API token at https://id.atlassian.com/manage-profile/security/api-tokens. Use a token without scopes: the Guide calls the site's own address with the account's email and token (basic auth), and scoped tokens need a different address. The token is `JIRA_API_TOKEN`, and the account's email is `JIRA_EMAIL`. Atlassian shows a token only once, so make it just before step 5; if it's lost, make another and revoke the old one.
 5. **Secrets, account id and webhook.** Run `npm run setup:channels` (section 5). It signs in with the address, email and token, which also gives it the account's id (`JIRA_ACCOUNT_ID`), and checks the project. Then it makes the webhook's secret (`JIRA_WEBHOOK_SECRET`), copies it to your clipboard, and waits while you create the webhook: as a Jira admin, open **Settings > System > WebHooks** and create one with
-   - **URL:** `https://cf-ai-incident-guide.jmdiaz.workers.dev/webhooks/jira`
+   - **URL:** `https://incident-guide.jmdiaz.workers.dev/webhooks/jira`
    - **Secret:** paste the one on your clipboard. Jira won't show it again after saving.
    - **Issues (JQL):** `project = INC`
    - **Events:** issue **updated**, and comment **created**
@@ -100,7 +100,7 @@ The dev server's output shows one line per webhook. If Slack says the Request UR
 ## 5. Giving the deployed app its secrets
 
 ```sh
-npm run setup:channels -- --url https://cf-ai-incident-guide.jmdiaz.workers.dev
+npm run setup:channels -- --url https://incident-guide.jmdiaz.workers.dev
 ```
 
 It asks for each value in turn, says where to find it, and checks it straight away: the workspace id's shape, the signing secret's shape, the bot token and its scopes with Slack, the Jira values by signing in and reading the project, and the GitHub token and repositories by reading them (section 8). A wrong value is asked for again. Secrets don't show as you paste them, only their length afterwards. Enter alone skips a value and leaves the deployed one as it is, so you can run it once for Slack and again for Jira.
@@ -110,7 +110,7 @@ At the end it lists the settings it has and asks before uploading them, in one g
 ## 6. Checking it
 
 ```sh
-npm run check:channels -- --ask --url https://cf-ai-incident-guide.jmdiaz.workers.dev
+npm run check:channels -- --ask --url https://incident-guide.jmdiaz.workers.dev
 npm run check:channels
 ```
 

@@ -4,7 +4,7 @@
  */
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "cf-ai-incident-guide",
+  "name": "incident-guide",
   "main": "src/worker/index.ts",
   // The newest date the local workerd runtime in this wrangler release supports.
   "compatibility_date": "2026-11-30",
@@ -46,12 +46,12 @@
 
   "workflows": [
     {
-      "name": "incident-guide-open",
+      "name": "incident-open",
       "binding": "INCIDENT_OPEN_WORKFLOW",
       "class_name": "IncidentOpenWorkflow"
     },
     {
-      "name": "incident-guide-postmortem",
+      "name": "incident-postmortem",
       "binding": "POSTMORTEM_WORKFLOW",
       "class_name": "PostmortemWorkflow"
     }

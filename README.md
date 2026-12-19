@@ -2,7 +2,7 @@
 
 > An AI teammate for whoever is running an outage.
 >
-> **Live: https://cf-ai-incident-guide.jmdiaz.workers.dev**
+> **Live: https://incident-guide.jmdiaz.workers.dev**
 
 During an outage the incident commander is fixing the problem, coordinating people and keeping the record, and the record suffers first. Incident Guide keeps it for them: responders talk in the web chat or the incident's Slack channel, and the Guide keeps one structured record (severity, status, roles, impact, timeline, action items) in step across Slack, Jira and the web view. It reads the service's Cloudflare metrics and logs to find when errors started, ranks recent GitHub and Cloudflare changes against that minute for people to confirm or rule out, reminds them when a status update is due, drafts a blameless postmortem when the incident resolves, and recalls similar past incidents.
 
